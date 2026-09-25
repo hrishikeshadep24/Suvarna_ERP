@@ -1,0 +1,391 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  passwordHash String
+  name         String
+  role         String         @default("STAFF") // ADMIN, STAFF
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  salesInvoices  SalesInvoice[]
+  returns        Return[]        @relation("ReturnCreator")
+  settledReturns Return[]        @relation("ReturnSettler")
+  refunds        Refund[]        @relation("RefundCreator")
+  auditLogs      AuditLog[]
+}
+
+model BusinessSettings {
+  id              String   @id @default("default")
+  shopName        String   @default("SUVARNA Jewellery")
+  tagline         String?
+  address         String?
+  city            String?
+  state           String?
+  stateCode       String?
+  phone           String?
+  email           String?
+  gstin           String?
+  pan             String?
+  bankName        String?
+  bankAccountNo   String?
+  bankIfsc        String?
+  invoicePrefix   String   @default("INV")
+  termsConditions String?
+  defaultGstRate  Decimal  @default(3.00) @db.Decimal(5, 2)
+  todayGold22kRate Decimal @default(0.00) @db.Decimal(10, 2)
+  todayGold24kRate Decimal @default(0.00) @db.Decimal(10, 2)
+  todayGold18kRate Decimal @default(0.00) @db.Decimal(10, 2)
+  todayGold20kRate Decimal @default(0.00) @db.Decimal(10, 2)
+  todayGold14kRate Decimal @default(0.00) @db.Decimal(10, 2)
+  todaySilverRate  Decimal  @default(0.00) @db.Decimal(10, 2)
+  updatedAt        DateTime @updatedAt
+}
+
+model Category {
+  id             String    @id @default(uuid())
+  name           String    @unique
+  metalType      String    @default("GOLD") // GOLD, SILVER, PLATINUM, DIAMOND
+  defaultPurity  String?   // 22K, 24K, 18K, 925, etc.
+  defaultHsnCode String    @default("7113")
+  gstRate        Decimal   @default(3.00) @db.Decimal(5, 2)
+  discountRate   Decimal   @default(0.00) @db.Decimal(5, 2)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+
+  salesItems SalesInvoiceItem[]
+}
+
+model Customer {
+  id                 String                @id @default(uuid())
+  name               String
+  phone              String?
+  email              String?
+  address            String?
+  city               String?
+  state              String?
+  pan                String?
+  gstin              String?
+  openingBalance     Decimal               @default(0.00) @db.Decimal(12, 2)
+  openingBalanceType String                @default("DEBIT") // DEBIT or CREDIT
+  currentBalance     Decimal               @default(0.00) @db.Decimal(12, 2)
+  isActive           Boolean               @default(true)
+  createdAt          DateTime              @default(now())
+
+  salesInvoices   SalesInvoice[]
+  paymentReceipts PaymentReceipt[]
+  ledgerEntries   CustomerLedgerEntry[]
+  returns         Return[]
+  refunds         Refund[]
+
+  @@index([phone])
+}
+
+model DailyMetalRate {
+  id          String   @id @default(uuid())
+  rateDate    DateTime @default(now()) @db.Date
+  gold22kRate Decimal  @db.Decimal(10, 2)
+  gold24kRate Decimal  @db.Decimal(10, 2)
+  gold18kRate Decimal? @default(0.00) @db.Decimal(10, 2)
+  gold20kRate Decimal? @default(0.00) @db.Decimal(10, 2)
+  gold14kRate Decimal? @default(0.00) @db.Decimal(10, 2)
+  silverRate  Decimal  @db.Decimal(10, 2)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([rateDate])
+  @@index([rateDate])
+}
+
+model SalesInvoice {
+  id                        String        @id @default(uuid())
+  invoiceNumber             String        @unique
+  invoiceDate               DateTime      @default(now())
+  customerId                String?
+  customer                  Customer?     @relation(fields: [customerId], references: [id])
+  customerName              String
+  customerPhone             String?
+  goldRate22k               Decimal       @db.Decimal(10, 2)
+  goldRate24k               Decimal       @db.Decimal(10, 2)
+  goldRate18k               Decimal?      @db.Decimal(10, 2)
+  goldRate20k               Decimal?      @db.Decimal(10, 2)
+  goldRate14k               Decimal?      @db.Decimal(10, 2)
+  silverRate                Decimal?      @db.Decimal(10, 2)
+  grossItemsAmount          Decimal       @db.Decimal(12, 2)
+  oldGoldDeduction          Decimal       @default(0.00) @db.Decimal(12, 2)
+  totalDiscount             Decimal       @default(0.00) @db.Decimal(12, 2)
+  overallDiscountPercentage Decimal?      @default(0.00) @db.Decimal(5, 2)
+  overallDiscountAmount     Decimal?      @default(0.00) @db.Decimal(12, 2)
+  taxableAmount             Decimal       @db.Decimal(12, 2)
+  gstRate                   Decimal       @default(3.00) @db.Decimal(5, 2)
+  cgstAmount                Decimal       @default(0.00) @db.Decimal(12, 2)
+  sgstAmount                Decimal       @default(0.00) @db.Decimal(12, 2)
+  igstAmount                Decimal       @default(0.00) @db.Decimal(12, 2)
+  totalTaxAmount            Decimal       @db.Decimal(12, 2)
+  roundOff                  Decimal       @default(0.00) @db.Decimal(5, 2)
+  netAmount                 Decimal       @db.Decimal(12, 2)
+  paidAmount                Decimal       @default(0.00) @db.Decimal(12, 2)
+  balanceAmount             Decimal       @default(0.00) @db.Decimal(12, 2)
+  status                    String        @default("ACTIVE") // ACTIVE, INVALID, SUPERSEDED
+  version                   Int           @default(1)
+  isCurrent                 Boolean       @default(true)
+  parentInvoiceId           String?
+  parentInvoice             SalesInvoice? @relation("InvoiceVersions", fields: [parentInvoiceId], references: [id])
+  childVersions             SalesInvoice[] @relation("InvoiceVersions")
+  notes                     String?
+  createdById               String
+  createdBy                 User          @relation(fields: [createdById], references: [id])
+  editCount                 Int           @default(0)
+  lastEditedAt              DateTime?
+  lastEditedById            String?
+  invalidatedAt             DateTime?
+  invalidatedById           String?
+  invalidationReason        String?
+  restoredAt                DateTime?
+  restoredById              String?
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+
+  items              SalesInvoiceItem[]
+  oldGoldExchanges   OldGoldExchangeItem[]
+  payments           PaymentReceipt[]
+  ledgerEntries      CustomerLedgerEntry[]
+  history            SalesInvoiceHistory[]
+  correctionRequests BillCorrectionRequest[]
+  returns            Return[]
+  refunds            Refund[]
+}
+
+model SalesInvoiceItem {
+  id                 String        @id @default(uuid())
+  invoiceId          String
+  invoice            SalesInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  categoryId         String?
+  category           Category?     @relation(fields: [categoryId], references: [id])
+  categoryName       String        @default("")
+  description        String
+  designStyle        String?
+  metalType          String        @default("GOLD")
+  purity             String
+  grossWeight        Decimal       @default(0.000) @db.Decimal(12, 3)
+  stoneWeight        Decimal?      @default(0.000) @db.Decimal(12, 3)
+  stoneCarat         Decimal?      @default(0.00) @db.Decimal(8, 2)
+  netWeight          Decimal       @db.Decimal(12, 3)
+  metalRatePerGram   Decimal       @db.Decimal(10, 2)
+  ratePerTola        Decimal?      @db.Decimal(10, 2)
+  metalValue         Decimal       @db.Decimal(12, 2)
+  hasStone           Boolean       @default(false)
+  stoneType          String?
+  stoneCharges       Decimal       @default(0.00) @db.Decimal(12, 2)
+  makingCharges      Decimal       @default(0.00) @db.Decimal(12, 2)
+  totalMakingCharge  Decimal       @default(0.00) @db.Decimal(12, 2)
+  discountApplicable Boolean       @default(false)
+  discountPercentage Decimal       @default(0.00) @db.Decimal(5, 2)
+  discountAmount     Decimal       @default(0.00) @db.Decimal(12, 2)
+  itemSubtotal       Decimal       @default(0.00) @db.Decimal(12, 2)
+  taxableAmount      Decimal       @default(0.00) @db.Decimal(12, 2)
+  gstRate            Decimal       @default(3.00) @db.Decimal(5, 2)
+  gstAmount          Decimal       @default(0.00) @db.Decimal(12, 2)
+  totalItemAmount    Decimal       @db.Decimal(12, 2)
+
+  returnItems        ReturnItem[]
+}
+
+model SalesInvoiceHistory {
+  id            String       @id @default(uuid())
+  invoiceId     String
+  invoice       SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  version       Int
+  snapshot      String       @db.Text
+  changeReason  String
+  changedById   String
+  changedByName String?
+  changedByRole String?
+  changedFields String?
+  createdAt     DateTime     @default(now())
+
+  @@index([invoiceId])
+}
+
+model BillCorrectionRequest {
+  id              String       @id @default(uuid())
+  invoiceId       String
+  invoice         SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  requestedById   String
+  requestedByName String?
+  requestedByRole String?
+  reason          String
+  status          String       @default("PENDING") // PENDING, RESOLVED, REJECTED
+  resolvedById    String?
+  resolvedByName  String?
+  resolutionNotes String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([invoiceId])
+  @@index([status])
+}
+
+model OldGoldExchangeItem {
+  id                   String       @id @default(uuid())
+  invoiceId            String
+  invoice              SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description          String
+  grossWeight          Decimal      @db.Decimal(12, 3)
+  dustMeltingDeduction Decimal      @default(0.000) @db.Decimal(12, 3)
+  netFineWeight        Decimal      @db.Decimal(12, 3)
+  purityPercentage     Decimal      @db.Decimal(5, 2)
+  ratePerGram          Decimal      @db.Decimal(10, 2)
+  totalExchangeValue   Decimal      @db.Decimal(12, 2)
+}
+
+model PaymentReceipt {
+  id              String        @id @default(uuid())
+  receiptNumber   String        @unique
+  date            DateTime      @default(now())
+  invoiceId       String?
+  invoice         SalesInvoice? @relation(fields: [invoiceId], references: [id])
+  customerId      String?
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  paymentMode     String        @default("CASH") // CASH, CARD, UPI, BANK_TRANSFER, CHEQUE
+  amount          Decimal       @db.Decimal(12, 2)
+  referenceNumber String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  ledgerEntries   CustomerLedgerEntry[]
+}
+
+model CustomerLedgerEntry {
+  id                 String          @id @default(uuid())
+  customerId         String
+  customer           Customer        @relation(fields: [customerId], references: [id])
+  date               DateTime        @default(now())
+  entryType          String          // OPENING_BALANCE, SALE, PAYMENT, RETURN, REFUND, CUSTOMER_CREDIT, ADJUSTMENT
+  debitAmount        Decimal         @default(0.00) @db.Decimal(12, 2)
+  creditAmount       Decimal         @default(0.00) @db.Decimal(12, 2)
+  runningBalance     Decimal         @db.Decimal(12, 2)
+  status             String          @default("ACTIVE") // ACTIVE, SUPERSEDED, INVALIDATED
+  referenceInvoiceId String?
+  referenceInvoice   SalesInvoice?   @relation(fields: [referenceInvoiceId], references: [id])
+  referencePaymentId String?
+  referencePayment   PaymentReceipt? @relation(fields: [referencePaymentId], references: [id])
+  referenceReturnId  String?
+  referenceReturn    Return?         @relation(fields: [referenceReturnId], references: [id])
+  referenceRefundId  String?
+  referenceRefund    Refund?         @relation(fields: [referenceRefundId], references: [id])
+  remarks            String?
+  metadata           String?         @db.Text
+  createdAt          DateTime        @default(now())
+
+  @@index([customerId, date])
+  @@index([customerId, status])
+}
+
+model Return {
+  id                String        @id @default(uuid())
+  returnNumber      String        @unique // RET-YYYY-NNNN
+  returnDate        DateTime      @default(now())
+  invoiceId         String
+  invoice           SalesInvoice  @relation(fields: [invoiceId], references: [id])
+  customerId        String
+  customer          Customer      @relation(fields: [customerId], references: [id])
+  returnAmount      Decimal       @db.Decimal(12, 2)
+  reason            String        // DEFECTIVE, SIZE_EXCHANGE, DESIGN_EXCHANGE, BUYBACK, DISSATISFIED, OTHER
+  remarks           String?
+  status            String        @default("ACTIVE") // ACTIVE, CANCELLED
+  settlementStatus  String        @default("UNSETTLED") // UNSETTLED, SETTLED
+  settledAt         DateTime?
+  settledById       String?
+  settledBy         User?         @relation("ReturnSettler", fields: [settledById], references: [id])
+  settlementRemarks String?
+  createdById       String
+  createdBy         User          @relation("ReturnCreator", fields: [createdById], references: [id])
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  items         ReturnItem[]
+  refund        Refund?
+  ledgerEntries CustomerLedgerEntry[]
+
+  @@index([customerId, returnDate])
+  @@index([invoiceId])
+  @@index([returnNumber])
+  @@index([settlementStatus])
+}
+
+model ReturnItem {
+  id            String           @id @default(uuid())
+  returnId      String
+  return        Return           @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  invoiceItemId String
+  invoiceItem   SalesInvoiceItem @relation(fields: [invoiceItemId], references: [id])
+  description   String           // Snapshot from SalesInvoiceItem
+  returnWeight  Decimal?         @db.Decimal(12, 3) // Actual physical weight received back (audit only)
+  returnAmount  Decimal          @db.Decimal(12, 2) // Financial return value from invoice item
+  condition     String?          @default("INTACT") // INTACT, DAMAGED, ALTERED, SCRAP
+  reason        String?
+  createdAt     DateTime         @default(now())
+
+  @@index([returnId])
+  @@index([invoiceItemId])
+}
+
+model ReturnSequence {
+  year       Int @id
+  lastNumber Int @default(0)
+}
+
+model Refund {
+  id            String        @id @default(uuid())
+  refundNumber  String        @unique // REF-YYYY-NNNN
+  refundDate    DateTime      @default(now())
+  returnId      String        @unique // 1-to-1 relationship with Return
+  return        Return        @relation(fields: [returnId], references: [id])
+  invoiceId     String
+  invoice       SalesInvoice  @relation(fields: [invoiceId], references: [id])
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  amount        Decimal       @db.Decimal(12, 2)
+  paymentMethod String        // CASH, CARD, UPI
+  referenceNo   String?       // UTR / Cheque / Card approval slip #
+  remarks       String?       // Dedicated refund remarks
+  createdById   String
+  createdBy     User          @relation("RefundCreator", fields: [createdById], references: [id])
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  ledgerEntries CustomerLedgerEntry[]
+
+  @@index([customerId, refundDate])
+  @@index([returnId])
+  @@index([refundNumber])
+}
+
+model RefundSequence {
+  year       Int @id
+  lastNumber Int @default(0)
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  entityName    String
+  entityId      String
+  action        String   // CREATE, UPDATE, DELETE, LOGIN, SETTINGS_UPDATE
+  changes       String?  // JSON string of before/after
+  performedById String
+  performedBy   User     @relation(fields: [performedById], references: [id])
+  performedAt   DateTime @default(now())
+  ipAddress     String?
+  userAgent     String?
+}
