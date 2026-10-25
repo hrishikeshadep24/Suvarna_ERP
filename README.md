@@ -652,6 +652,6 @@ This project is currently maintained as an academic and professional industry po
 
 ## 👨‍💻 Project Credits
 
-- **Project Lead & Developer**: Hrishikesh Adep
+- **Project Lead & Developers**: Hrishikesh Adep, ABhishek Jadhav, Prem Ashtekar, Abhay Gunjal
 - **Repository**: [hrishikeshadep24/Suvarna_ERP](https://github.com/hrishikeshadep24/Suvarna_ERP)
 - **Domain Focus**: Jewellery Retail & Wholesale ERP Engineering
