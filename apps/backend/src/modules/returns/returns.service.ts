@@ -353,6 +353,47 @@ export class ReturnsService {
             reason: itemInput.reason || null,
           },
         });
+
+        // If returned item was linked to an inventory item, restore stock and audit movement
+        if (tx.inventoryItem && tx.stockMovement && (originalItem as any).inventoryItemId) {
+          const invId = (originalItem as any).inventoryItemId;
+          const nextStatus =
+            itemInput.condition === 'DAMAGED' || itemInput.condition === 'SCRAP'
+              ? 'DAMAGED'
+              : 'IN_STOCK';
+
+          await tx.inventoryItem.update({
+            where: { id: invId },
+            data: { status: nextStatus },
+          });
+
+          const count = await tx.stockMovement.count();
+          const year = new Date().getFullYear();
+          const movementNumber = `STK-${year}-${(count + 1).toString().padStart(5, '0')}`;
+
+          await tx.stockMovement.create({
+            data: {
+              movementNumber,
+              movementType: 'CUSTOMER_RETURN_INWARD',
+              inventoryItemId: invId,
+              quantityChange: 1,
+              grossWeightChange:
+                itemInput.returnWeight !== undefined && itemInput.returnWeight !== null
+                  ? new Prisma.Decimal(itemInput.returnWeight.toString())
+                  : originalItem.grossWeight,
+              netWeightChange:
+                itemInput.returnWeight !== undefined && itemInput.returnWeight !== null
+                  ? new Prisma.Decimal(itemInput.returnWeight.toString())
+                  : originalItem.netWeight,
+              unitCost: (originalItem as any).costOfGoodsSold || 0,
+              totalCost: (originalItem as any).costOfGoodsSold || 0,
+              referenceType: 'RETURN',
+              referenceId: returnRecord.id,
+              performedById: userId,
+              remarks: `Customer return memo #${returnNumber} (${itemInput.condition || 'INTACT'})`,
+            },
+          });
+        }
       }
 
       // Create CREDIT CustomerLedgerEntry via LedgerService within the transaction client tx

@@ -1,0 +1,60 @@
+# ==============================================================================
+# SUVARNA ERP - Production Docker Compose Configuration
+# ==============================================================================
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: suvarna_postgres_prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+      POSTGRES_DB: ${POSTGRES_DB:-jewellery_erp}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-jewellery_erp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - suvarna_network
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    container_name: suvarna_backend_prod
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/${POSTGRES_DB:-jewellery_erp}?schema=public
+      SESSION_SECRET: ${SESSION_SECRET:-suvarna_production_secure_session_secret_2026_min32chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - suvarna_network
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    container_name: suvarna_frontend_prod
+    restart: always
+    ports:
+      - "${PROD_PORT:-8080}:80"
+    depends_on:
+      - backend
+    networks:
+      - suvarna_network
+
+volumes:
+  postgres_prod_data:
+
+networks:
+  suvarna_network:
+    driver: bridge

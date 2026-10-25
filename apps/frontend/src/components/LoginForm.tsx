@@ -31,8 +31,8 @@ export const LoginForm: React.FC = () => {
           <div className="w-16 h-16 bg-gradient-to-tr from-amber-600 to-amber-400 rounded-2xl flex items-center justify-center shadow-lg shadow-amber-500/20 mb-4">
             <Gem className="w-9 h-9 text-slate-950" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Jewellery ERP</h1>
-          <p className="text-sm text-amber-400/80 font-medium mt-1">Small Shop Billing & Sales Analytics</p>
+          <h1 className="text-2xl font-bold text-slate-100 tracking-tight">SUVARNA</h1>
+          <p className="text-sm text-amber-400/80 font-medium mt-1">Jewellery ERP</p>
         </div>
 
         {error && (
@@ -87,7 +87,7 @@ export const LoginForm: React.FC = () => {
         </form>
 
         <div className="mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-500">
-          <p>Phase 1 Foundation: Secure Session Cookie Auth</p>
+          <p>Secure Jewellery ERP Access</p>
           <div className="mt-2 flex justify-center space-x-4 text-amber-500/70">
             <span>Admin: admin@jewellery.com / admin123</span>
           </div>

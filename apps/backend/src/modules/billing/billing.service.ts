@@ -62,6 +62,16 @@ export class BillingService {
     return `${datePrefix}${sequenceStr}`;
   }
 
+  /**
+   * Generates a sequential stock movement number STK-YYYY-NNNNN
+   */
+  private async generateMovementNumber(tx: any): Promise<string> {
+    const year = new Date().getFullYear();
+    const count = await tx.stockMovement.count();
+    const nextNum = (count + 1).toString().padStart(5, '0');
+    return `STK-${year}-${nextNum}`;
+  }
+
   private mapItem(item: any): SalesInvoiceItemDto {
     return {
       id: item.id,
@@ -95,17 +105,19 @@ export class BillingService {
   }
 
   private mapPayment(p: any): PaymentReceiptDto {
+    const d = p.date || p.createdAt || new Date();
+    const c = p.createdAt || d;
     return {
       id: p.id,
       receiptNumber: p.receiptNumber,
-      date: p.date.toISOString(),
+      date: d instanceof Date ? d.toISOString() : String(d),
       invoiceId: p.invoiceId,
       customerId: p.customerId,
       paymentMode: p.paymentMode,
       amount: Number(p.amount),
       referenceNumber: p.referenceNumber || null,
       notes: p.notes || null,
-      createdAt: p.createdAt.toISOString(),
+      createdAt: c instanceof Date ? c.toISOString() : String(c),
     };
   }
 
@@ -172,6 +184,7 @@ export class BillingService {
       goldRate14k: invoice.goldRate14k ? Number(invoice.goldRate14k) : null,
       silverRate: invoice.silverRate ? Number(invoice.silverRate) : null,
       grossItemsAmount: Number(invoice.grossItemsAmount),
+      oldGoldDeduction: Number(invoice.oldGoldDeduction || 0),
       totalDiscount: Number(invoice.totalDiscount),
       discountType: invoice.discountType || (Number(invoice.overallDiscountPercentage) > 0 ? 'OVERALL' : 'CATEGORY'),
       overallDiscountPercentage: invoice.overallDiscountPercentage ? Number(invoice.overallDiscountPercentage) : 0,
@@ -203,6 +216,17 @@ export class BillingService {
       createdAt: invoice.createdAt instanceof Date ? invoice.createdAt.toISOString() : (invoice.createdAt || new Date().toISOString()),
       updatedAt: invoice.updatedAt instanceof Date ? invoice.updatedAt.toISOString() : (invoice.updatedAt || new Date().toISOString()),
       items: (invoice.items || []).map((it: any) => this.mapItem(it)),
+      oldGoldExchanges: (invoice.oldGoldExchanges || []).map((og: any) => ({
+        id: og.id,
+        invoiceId: og.invoiceId,
+        description: og.description,
+        grossWeight: Number(og.grossWeight),
+        dustMeltingDeduction: Number(og.dustMeltingDeduction || 0),
+        netFineWeight: Number(og.netFineWeight),
+        purityPercentage: Number(og.purityPercentage),
+        ratePerGram: Number(og.ratePerGram),
+        totalExchangeValue: Number(og.totalExchangeValue),
+      })),
       payments: (invoice.payments || []).map((p: any) => this.mapPayment(p)),
       history: (invoice.history || []).map((h: any) => this.mapHistory(h)),
       correctionRequests: (invoice.correctionRequests || []).map((r: any) => this.mapCorrectionRequest(r)),
@@ -283,16 +307,44 @@ export class BillingService {
       overallDiscountAmount: input.overallDiscountAmount || 0,
     });
 
-    // Phase 3 Rule: Full payment required before completed bill is saved
-    const paymentAmount = invoiceSummary.netAmount;
-    if (paymentAmount <= 0) {
+    // Phase 3 & 6 Rule: Full payment required before completed bill is saved.
+    // GST remains computed on gross taxable supply; old gold trade-in deducts from payable monetary amount.
+    const oldGoldItems = input.oldGoldItems || [];
+    const calculatedOldGold = oldGoldItems.reduce(
+      (sum, og) => sum + (Number(og.totalExchangeValue) || 0),
+      0,
+    );
+    const oldGoldDeduction = Number(input.oldGoldDeduction) > 0 ? Number(input.oldGoldDeduction) : calculatedOldGold;
+    if (invoiceSummary.netAmount <= 0) {
       throw new BadRequestException('Bill final amount must be greater than 0');
     }
+    const paymentAmount = Math.max(0, invoiceSummary.netAmount - oldGoldDeduction);
 
     // 5. Database transaction to create bill, items, payment
     const createdInvoice = await this.prisma.$transaction(async (tx) => {
       const invoiceNumber = await this.generateInvoiceNumber(tx);
       const receiptNumber = `REC-${invoiceNumber}`;
+
+      // Check inventory availability if inventoryItemId is provided
+      const invMap = new Map<string, any>();
+      if (tx.inventoryItem) {
+        for (const ci of calculatedItems) {
+          if (ci.inventoryItemId) {
+            const invItem = await tx.inventoryItem.findUnique({
+              where: { id: ci.inventoryItemId },
+            });
+            if (!invItem) {
+              throw new NotFoundException(`Inventory item with ID "${ci.inventoryItemId}" not found`);
+            }
+            if (invItem.status !== 'IN_STOCK') {
+              throw new BadRequestException(
+                `Inventory item "${invItem.itemCode}" is not available for sale (status: ${invItem.status})`,
+              );
+            }
+            invMap.set(ci.inventoryItemId, invItem);
+          }
+        }
+      }
 
       const invoice = await tx.salesInvoice.create({
         data: {
@@ -307,7 +359,7 @@ export class BillingService {
           goldRate14k: gold14kRate,
           silverRate: silverRate,
           grossItemsAmount: invoiceSummary.grossItemsAmount,
-          oldGoldDeduction: 0.0,
+          oldGoldDeduction: oldGoldDeduction,
           totalDiscount: invoiceSummary.totalDiscount,
           overallDiscountPercentage: invoiceSummary.overallDiscountPercentage || 0,
           overallDiscountAmount: invoiceSummary.overallDiscountAmount || 0,
@@ -327,42 +379,60 @@ export class BillingService {
           notes: input.notes || null,
           createdById: currentUser.id,
           items: {
-            create: calculatedItems.map((ci) => ({
-              categoryId: ci.categoryId || null,
-              categoryName: ci.categoryName,
-              description: ci.description,
-              designStyle: ci.designStyle || null,
-              metalType: ci.metalType,
-              purity: ci.purity,
-              grossWeight: ci.grossWeight,
-              stoneWeight: ci.stoneWeight || 0.0,
-              stoneCarat: ci.stoneCarat || 0.0,
-              netWeight: ci.netWeight,
-              metalRatePerGram: ci.metalRatePerGram,
-              ratePerTola: ci.ratePerTola,
-              metalValue: ci.metalValue,
-              hasStone: ci.hasStone,
-              stoneType: ci.stoneType || null,
-              stoneCharges: ci.stoneCharges,
-              makingCharges: ci.makingCharges,
-              totalMakingCharge: ci.makingCharges,
-              discountApplicable: ci.discountApplicable,
-              discountPercentage: ci.discountPercentage,
-              discountAmount: ci.discountAmount,
-              itemSubtotal: ci.itemSubtotal,
-              taxableAmount: ci.taxableAmount,
-              gstRate: ci.gstRate,
-              gstAmount: ci.gstAmount,
-              totalItemAmount: ci.totalItemAmount,
-            })),
+            create: calculatedItems.map((ci) => {
+              const inv = ci.inventoryItemId ? invMap.get(ci.inventoryItemId) : null;
+              return {
+                inventoryItemId: ci.inventoryItemId || null,
+                costOfGoodsSold: inv ? inv.totalPurchaseCost : null,
+                categoryId: ci.categoryId || null,
+                categoryName: ci.categoryName,
+                description: ci.description,
+                designStyle: ci.designStyle || null,
+                metalType: ci.metalType,
+                purity: ci.purity,
+                grossWeight: ci.grossWeight,
+                stoneWeight: ci.stoneWeight || 0.0,
+                stoneCarat: ci.stoneCarat || 0.0,
+                netWeight: ci.netWeight,
+                metalRatePerGram: ci.metalRatePerGram,
+                ratePerTola: ci.ratePerTola,
+                metalValue: ci.metalValue,
+                hasStone: ci.hasStone,
+                stoneType: ci.stoneType || null,
+                stoneCharges: ci.stoneCharges,
+                makingCharges: ci.makingCharges,
+                totalMakingCharge: ci.makingCharges,
+                discountApplicable: ci.discountApplicable,
+                discountPercentage: ci.discountPercentage,
+                discountAmount: ci.discountAmount,
+                itemSubtotal: ci.itemSubtotal,
+                taxableAmount: ci.taxableAmount,
+                gstRate: ci.gstRate,
+                gstAmount: ci.gstAmount,
+                totalItemAmount: ci.totalItemAmount,
+              };
+            }),
           },
+          oldGoldExchanges: oldGoldItems.length > 0 ? {
+            create: oldGoldItems.map((og) => ({
+              description: og.description,
+              grossWeight: og.grossWeight,
+              dustMeltingDeduction: og.dustMeltingDeduction || 0,
+              netFineWeight: og.netFineWeight,
+              purityPercentage: og.purityPercentage,
+              ratePerGram: og.ratePerGram,
+              totalExchangeValue: og.totalExchangeValue,
+            })),
+          } : undefined,
           payments: {
             create: {
               receiptNumber,
               customerId: customer.id,
               paymentMode: input.paymentMode,
               amount: paymentAmount,
-              notes: `Payment for Bill #${invoiceNumber}`,
+              notes: oldGoldDeduction > 0
+                ? `Payment for Bill #${invoiceNumber} (₹${paymentAmount} via ${input.paymentMode}, ₹${oldGoldDeduction} via Old Gold)`
+                : `Payment for Bill #${invoiceNumber}`,
             },
           },
         },
@@ -370,10 +440,50 @@ export class BillingService {
           createdBy: { select: { id: true, name: true, role: true } },
           items: { include: { category: true } },
           payments: true,
+          oldGoldExchanges: true,
           history: { orderBy: { version: 'desc' } },
           correctionRequests: { orderBy: { createdAt: 'desc' } },
         },
       });
+
+      // Update inventory items and record auditable stock movements
+      if (tx.inventoryItem && tx.stockMovement && invMap.size > 0) {
+        for (const createdItem of invoice.items) {
+          if (createdItem.inventoryItemId) {
+            const inv = invMap.get(createdItem.inventoryItemId);
+            if (inv) {
+              await tx.inventoryItem.update({
+                where: { id: inv.id },
+                data: {
+                  status: 'SOLD',
+                  soldAt: new Date(),
+                  soldInvoiceId: invoice.id,
+                  soldInvoiceItemId: createdItem.id,
+                },
+              });
+
+              const movementNumber = await this.generateMovementNumber(tx);
+
+              await tx.stockMovement.create({
+                data: {
+                  movementNumber,
+                  movementType: 'SALE_OUTWARD',
+                  inventoryItemId: inv.id,
+                  quantityChange: -1,
+                  grossWeightChange: -Number(inv.grossWeight),
+                  netWeightChange: -Number(inv.netWeight),
+                  unitCost: inv.totalPurchaseCost,
+                  totalCost: inv.totalPurchaseCost,
+                  referenceType: 'SALES_INVOICE',
+                  referenceId: invoice.id,
+                  performedById: currentUser.id,
+                  remarks: `Sale on Bill #${invoiceNumber}`,
+                },
+              });
+            }
+          }
+        }
+      }
 
       // Financial Invariant: Completed sale creates exactly one SALE ledger entry (DEBIT),
       // and if payment was received, exactly one PAYMENT ledger entry (CREDIT).
@@ -405,6 +515,22 @@ export class BillingService {
               referenceInvoiceId: invoice.id,
               referencePaymentId: createdPayment?.id || null,
               remarks: `Payment for Bill #${invoiceNumber}`,
+              date: new Date(),
+            },
+          });
+        }
+
+        if (oldGoldDeduction > 0) {
+          await tx.customerLedgerEntry.create({
+            data: {
+              customerId: customer.id,
+              entryType: 'PAYMENT',
+              debitAmount: 0.0,
+              creditAmount: oldGoldDeduction,
+              runningBalance: 0.0,
+              status: 'ACTIVE',
+              referenceInvoiceId: invoice.id,
+              remarks: `Old Gold Trade-in for Bill #${invoiceNumber}`,
               date: new Date(),
             },
           });
@@ -472,6 +598,7 @@ export class BillingService {
           createdBy: { select: { id: true, name: true, role: true } },
           items: { include: { category: true } },
           payments: true,
+          oldGoldExchanges: true,
           history: { orderBy: { version: 'desc' } },
           correctionRequests: { orderBy: { createdAt: 'desc' } },
         },
@@ -623,9 +750,86 @@ export class BillingService {
       overallDiscountAmount: input.overallDiscountAmount || 0,
     });
     const newNetAmount = invoiceSummary.netAmount;
+    const oldGoldItems = input.oldGoldItems !== undefined ? input.oldGoldItems : [];
+    const calculatedOldGold = oldGoldItems.reduce(
+      (sum: number, og: any) => sum + (Number(og.totalExchangeValue) || 0),
+      0,
+    );
+    const oldGoldDeduction = input.oldGoldDeduction !== undefined
+      ? Number(input.oldGoldDeduction)
+      : (input.oldGoldItems !== undefined ? calculatedOldGold : Number(existing.oldGoldDeduction || 0));
+    const newPayable = Math.max(0, newNetAmount - oldGoldDeduction);
 
     // Database transaction to archive previous state and update invoice
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Inventory reconciliation for updated items
+      const oldInvItems = (existing.items || []).filter((i: any) => !!i.inventoryItemId);
+      const newInvItemInputs = calculatedItems.filter((ci) => !!ci.inventoryItemId);
+
+      const oldInvIds = new Set(oldInvItems.map((i: any) => i.inventoryItemId!));
+      const newInvIds = new Set(newInvItemInputs.map((ci) => ci.inventoryItemId!));
+
+      const newAddedInvMap = new Map<string, any>();
+      const existingRetainedInvMap = new Map<string, any>();
+
+      if (tx.inventoryItem && tx.stockMovement) {
+        // Validate newly added inventory items are IN_STOCK
+        for (const ci of newInvItemInputs) {
+          const invId = ci.inventoryItemId!;
+          const invItem = await tx.inventoryItem.findUnique({ where: { id: invId } });
+          if (!invItem) {
+            throw new NotFoundException(`Inventory item with ID "${invId}" not found`);
+          }
+          if (!oldInvIds.has(invId)) {
+            if (invItem.status !== 'IN_STOCK') {
+              throw new BadRequestException(
+                `Inventory item "${invItem.itemCode}" is not available for sale (status: ${invItem.status})`,
+              );
+            }
+            newAddedInvMap.set(invId, invItem);
+          } else {
+            existingRetainedInvMap.set(invId, invItem);
+          }
+        }
+
+        // Release old inventory items that are no longer in new items
+        for (const oldItem of oldInvItems) {
+          const oldInvId = oldItem.inventoryItemId!;
+          if (!newInvIds.has(oldInvId)) {
+            const invItem = await tx.inventoryItem.findUnique({ where: { id: oldInvId } });
+            if (invItem && invItem.status === 'SOLD' && invItem.soldInvoiceId === existing.id) {
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: {
+                  status: 'IN_STOCK',
+                  soldAt: null,
+                  soldInvoiceId: null,
+                  soldInvoiceItemId: null,
+                },
+              });
+
+              const movementNumber = await this.generateMovementNumber(tx);
+              await tx.stockMovement.create({
+                data: {
+                  movementNumber,
+                  movementType: 'SALE_VOID_INWARD',
+                  inventoryItemId: invItem.id,
+                  quantityChange: 1,
+                  grossWeightChange: Number(invItem.grossWeight),
+                  netWeightChange: Number(invItem.netWeight),
+                  unitCost: invItem.totalPurchaseCost,
+                  totalCost: invItem.totalPurchaseCost,
+                  referenceType: 'SALES_INVOICE',
+                  referenceId: existing.id,
+                  performedById: currentUser.id,
+                  remarks: `Item released during bill update (Bill #${existing.invoiceNumber})`,
+                },
+              });
+            }
+          }
+        }
+      }
+
       // 1. Create history snapshot of previous state
       const nextVersion = (existing.history?.length || 0) + 1;
       const snapshot = JSON.stringify(this.mapInvoice(existing));
@@ -653,14 +857,36 @@ export class BillingService {
         where: { invoiceId: existing.id },
       });
 
+      if (tx.oldGoldExchangeItem && input.oldGoldItems !== undefined) {
+        await tx.oldGoldExchangeItem.deleteMany({
+          where: { invoiceId: existing.id },
+        });
+        if (oldGoldItems.length > 0) {
+          await tx.oldGoldExchangeItem.createMany({
+            data: oldGoldItems.map((og: any) => ({
+              invoiceId: existing.id,
+              description: og.description,
+              grossWeight: og.grossWeight,
+              dustMeltingDeduction: og.dustMeltingDeduction || 0,
+              netFineWeight: og.netFineWeight,
+              purityPercentage: og.purityPercentage,
+              ratePerGram: og.ratePerGram,
+              totalExchangeValue: og.totalExchangeValue,
+            })),
+          });
+        }
+      }
+
       await tx.paymentReceipt.create({
         data: {
           receiptNumber: `REC-${existing.invoiceNumber}-V${nextVersion}`,
           invoiceId: existing.id,
           customerId: targetCustomerId,
           paymentMode: input.paymentMode,
-          amount: newNetAmount,
-          notes: `Updated payment for Bill #${existing.invoiceNumber} (V${nextVersion})`,
+          amount: newPayable,
+          notes: oldGoldDeduction > 0
+            ? `Updated payment for Bill #${existing.invoiceNumber} (V${nextVersion}, ₹${newPayable} via ${input.paymentMode}, ₹${oldGoldDeduction} via Old Gold)`
+            : `Updated payment for Bill #${existing.invoiceNumber} (V${nextVersion})`,
         },
       });
 
@@ -672,6 +898,7 @@ export class BillingService {
           customerName: targetCustomerName,
           customerPhone: targetCustomerPhone,
           grossItemsAmount: invoiceSummary.grossItemsAmount,
+          oldGoldDeduction: oldGoldDeduction,
           totalDiscount: invoiceSummary.totalDiscount,
           overallDiscountPercentage: invoiceSummary.overallDiscountPercentage || 0,
           overallDiscountAmount: invoiceSummary.overallDiscountAmount || 0,
@@ -682,70 +909,154 @@ export class BillingService {
           totalTaxAmount: invoiceSummary.totalTaxAmount,
           roundOff: invoiceSummary.roundOff,
           netAmount: newNetAmount,
-          paidAmount: newNetAmount,
+          paidAmount: newPayable,
           notes: input.notes !== undefined ? input.notes : existing.notes,
           editCount: existing.editCount + 1,
           lastEditedAt: new Date(),
           lastEditedById: currentUser.id,
           items: {
-            create: calculatedItems.map((ci) => ({
-              categoryId: ci.categoryId || null,
-              categoryName: ci.categoryName,
-              description: ci.description,
-              designStyle: ci.designStyle || null,
-              metalType: ci.metalType,
-              purity: ci.purity,
-              grossWeight: ci.grossWeight,
-              stoneWeight: ci.stoneWeight || 0.0,
-              stoneCarat: ci.stoneCarat || 0.0,
-              netWeight: ci.netWeight,
-              metalRatePerGram: ci.metalRatePerGram,
-              ratePerTola: ci.ratePerTola,
-              metalValue: ci.metalValue,
-              hasStone: ci.hasStone,
-              stoneType: ci.stoneType || null,
-              stoneCharges: ci.stoneCharges,
-              makingCharges: ci.makingCharges,
-              totalMakingCharge: ci.makingCharges,
-              discountApplicable: ci.discountApplicable,
-              discountPercentage: ci.discountPercentage,
-              discountAmount: ci.discountAmount,
-              itemSubtotal: ci.itemSubtotal,
-              taxableAmount: ci.taxableAmount,
-              gstRate: ci.gstRate,
-              gstAmount: ci.gstAmount,
-              totalItemAmount: ci.totalItemAmount,
-            })),
+            create: calculatedItems.map((ci) => {
+              const inv = ci.inventoryItemId ? (newAddedInvMap.get(ci.inventoryItemId) || existingRetainedInvMap.get(ci.inventoryItemId)) : null;
+              return {
+                inventoryItemId: ci.inventoryItemId || null,
+                costOfGoodsSold: inv ? inv.totalPurchaseCost : null,
+                categoryId: ci.categoryId || null,
+                categoryName: ci.categoryName,
+                description: ci.description,
+                designStyle: ci.designStyle || null,
+                metalType: ci.metalType,
+                purity: ci.purity,
+                grossWeight: ci.grossWeight,
+                stoneWeight: ci.stoneWeight || 0.0,
+                stoneCarat: ci.stoneCarat || 0.0,
+                netWeight: ci.netWeight,
+                metalRatePerGram: ci.metalRatePerGram,
+                ratePerTola: ci.ratePerTola,
+                metalValue: ci.metalValue,
+                hasStone: ci.hasStone,
+                stoneType: ci.stoneType || null,
+                stoneCharges: ci.stoneCharges,
+                makingCharges: ci.makingCharges,
+                totalMakingCharge: ci.makingCharges,
+                discountApplicable: ci.discountApplicable,
+                discountPercentage: ci.discountPercentage,
+                discountAmount: ci.discountAmount,
+                itemSubtotal: ci.itemSubtotal,
+                taxableAmount: ci.taxableAmount,
+                gstRate: ci.gstRate,
+                gstAmount: ci.gstAmount,
+                totalItemAmount: ci.totalItemAmount,
+              };
+            }),
           },
         },
         include: {
           createdBy: { select: { id: true, name: true, role: true } },
           items: { include: { category: true } },
           payments: true,
+          oldGoldExchanges: true,
           history: { orderBy: { version: 'desc' } },
           correctionRequests: { orderBy: { createdAt: 'desc' } },
         },
       });
 
+      // Update newly added and retained inventory items
+      if (tx.inventoryItem && tx.stockMovement) {
+        for (const createdItem of updatedInvoice.items) {
+          if (createdItem.inventoryItemId) {
+            const newlyAddedInv = newAddedInvMap.get(createdItem.inventoryItemId);
+            if (newlyAddedInv) {
+              await tx.inventoryItem.update({
+                where: { id: newlyAddedInv.id },
+                data: {
+                  status: 'SOLD',
+                  soldAt: new Date(),
+                  soldInvoiceId: existing.id,
+                  soldInvoiceItemId: createdItem.id,
+                },
+              });
+
+              const movementNumber = await this.generateMovementNumber(tx);
+              await tx.stockMovement.create({
+                data: {
+                  movementNumber,
+                  movementType: 'SALE_OUTWARD',
+                  inventoryItemId: newlyAddedInv.id,
+                  quantityChange: -1,
+                  grossWeightChange: -Number(newlyAddedInv.grossWeight),
+                  netWeightChange: -Number(newlyAddedInv.netWeight),
+                  unitCost: newlyAddedInv.totalPurchaseCost,
+                  totalCost: newlyAddedInv.totalPurchaseCost,
+                  referenceType: 'SALES_INVOICE',
+                  referenceId: existing.id,
+                  performedById: currentUser.id,
+                  remarks: `Added during bill update (Bill #${existing.invoiceNumber})`,
+                },
+              });
+            } else {
+              // Retained item: update soldInvoiceItemId to point to new invoice item
+              await tx.inventoryItem.update({
+                where: { id: createdItem.inventoryItemId },
+                data: {
+                  soldInvoiceItemId: createdItem.id,
+                },
+              });
+            }
+          }
+        }
+      }
+
       // Update associated ledger entries if they exist
       if (tx.customerLedgerEntry) {
-        await tx.customerLedgerEntry.updateMany({
-          where: { referenceInvoiceId: existing.id, entryType: 'SALE' },
+        await tx.customerLedgerEntry.deleteMany({
+          where: { referenceInvoiceId: existing.id },
+        });
+
+        await tx.customerLedgerEntry.create({
           data: {
             customerId: targetCustomerId,
+            entryType: 'SALE',
             debitAmount: newNetAmount,
+            creditAmount: 0.0,
+            runningBalance: 0.0,
+            status: 'ACTIVE',
+            referenceInvoiceId: existing.id,
             remarks: `Invoice #${existing.invoiceNumber} (V${nextVersion})`,
+            date: new Date(),
           },
         });
 
-        await tx.customerLedgerEntry.updateMany({
-          where: { referenceInvoiceId: existing.id, entryType: 'PAYMENT' },
-          data: {
-            customerId: targetCustomerId,
-            creditAmount: newNetAmount,
-            remarks: `Updated payment for Bill #${existing.invoiceNumber} (V${nextVersion})`,
-          },
-        });
+        if (newPayable > 0) {
+          await tx.customerLedgerEntry.create({
+            data: {
+              customerId: targetCustomerId,
+              entryType: 'PAYMENT',
+              debitAmount: 0.0,
+              creditAmount: newPayable,
+              runningBalance: 0.0,
+              status: 'ACTIVE',
+              referenceInvoiceId: existing.id,
+              remarks: `Updated payment for Bill #${existing.invoiceNumber} (V${nextVersion})`,
+              date: new Date(),
+            },
+          });
+        }
+
+        if (oldGoldDeduction > 0) {
+          await tx.customerLedgerEntry.create({
+            data: {
+              customerId: targetCustomerId,
+              entryType: 'PAYMENT',
+              debitAmount: 0.0,
+              creditAmount: oldGoldDeduction,
+              runningBalance: 0.0,
+              status: 'ACTIVE',
+              referenceInvoiceId: existing.id,
+              remarks: `Old Gold Trade-in for Bill #${existing.invoiceNumber} (V${nextVersion})`,
+              date: new Date(),
+            },
+          });
+        }
 
         await this.recalculateCustomerBalance(targetCustomerId, tx);
         if (existing.customerId && existing.customerId !== targetCustomerId) {
@@ -920,6 +1231,7 @@ export class BillingService {
           createdBy: { select: { id: true, name: true, role: true } },
           items: { include: { category: true } },
           payments: true,
+          oldGoldExchanges: true,
           history: { orderBy: { version: 'desc' } },
           correctionRequests: { orderBy: { createdAt: 'desc' } },
         },
@@ -933,6 +1245,47 @@ export class BillingService {
         });
         if (existing.customerId) {
           await this.recalculateCustomerBalance(existing.customerId, tx);
+        }
+      }
+
+      // Reclaim tagged inventory items back to IN_STOCK atomically
+      if (tx.inventoryItem && tx.stockMovement) {
+        for (const item of existing.items) {
+          if (item.inventoryItemId) {
+            const invItem = await tx.inventoryItem.findUnique({
+              where: { id: item.inventoryItemId },
+            });
+            // Safety guard: only restore if item is currently SOLD and belongs to this invoice
+            if (invItem && invItem.status === 'SOLD' && invItem.soldInvoiceId === existing.id) {
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: {
+                  status: 'IN_STOCK',
+                  soldAt: null,
+                  soldInvoiceId: null,
+                  soldInvoiceItemId: null,
+                },
+              });
+
+              const movementNumber = await this.generateMovementNumber(tx);
+              await tx.stockMovement.create({
+                data: {
+                  movementNumber,
+                  movementType: 'SALE_VOID_INWARD',
+                  inventoryItemId: invItem.id,
+                  quantityChange: 1,
+                  grossWeightChange: Number(invItem.grossWeight),
+                  netWeightChange: Number(invItem.netWeight),
+                  unitCost: invItem.totalPurchaseCost,
+                  totalCost: invItem.totalPurchaseCost,
+                  referenceType: 'SALES_INVOICE',
+                  referenceId: existing.id,
+                  performedById: currentUser.id,
+                  remarks: `Sale voided due to bill invalidation: ${reason.trim()}`,
+                },
+              });
+            }
+          }
         }
       }
 
@@ -1001,6 +1354,7 @@ export class BillingService {
           createdBy: { select: { id: true, name: true, role: true } },
           items: { include: { category: true } },
           payments: true,
+          oldGoldExchanges: true,
           history: { orderBy: { version: 'desc' } },
           correctionRequests: { orderBy: { createdAt: 'desc' } },
         },
@@ -1014,6 +1368,60 @@ export class BillingService {
         });
         if (existing.customerId) {
           await this.recalculateCustomerBalance(existing.customerId, tx);
+        }
+      }
+
+      // Re-deduct tagged inventory items back to SOLD atomically
+      if (tx.inventoryItem && tx.stockMovement) {
+        // Pre-flight check: ensure all linked inventory items are still IN_STOCK
+        for (const item of existing.items) {
+          if (item.inventoryItemId) {
+            const invItem = await tx.inventoryItem.findUnique({
+              where: { id: item.inventoryItemId },
+            });
+            if (invItem && invItem.status !== 'IN_STOCK') {
+              throw new BadRequestException(
+                `Cannot restore bill: Tagged inventory item "${invItem.itemCode}" is currently ${invItem.status} (cannot be reclaimed)`,
+              );
+            }
+          }
+        }
+
+        for (const item of existing.items) {
+          if (item.inventoryItemId) {
+            const invItem = await tx.inventoryItem.findUnique({
+              where: { id: item.inventoryItemId },
+            });
+            if (invItem) {
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: {
+                  status: 'SOLD',
+                  soldAt: new Date(),
+                  soldInvoiceId: existing.id,
+                  soldInvoiceItemId: item.id,
+                },
+              });
+
+              const movementNumber = await this.generateMovementNumber(tx);
+              await tx.stockMovement.create({
+                data: {
+                  movementNumber,
+                  movementType: 'SALE_OUTWARD',
+                  inventoryItemId: invItem.id,
+                  quantityChange: -1,
+                  grossWeightChange: -Number(invItem.grossWeight),
+                  netWeightChange: -Number(invItem.netWeight),
+                  unitCost: invItem.totalPurchaseCost,
+                  totalCost: invItem.totalPurchaseCost,
+                  referenceType: 'SALES_INVOICE',
+                  referenceId: existing.id,
+                  performedById: currentUser.id,
+                  remarks: `Sale restored upon bill restoration (${existing.invoiceNumber})`,
+                },
+              });
+            }
+          }
         }
       }
 

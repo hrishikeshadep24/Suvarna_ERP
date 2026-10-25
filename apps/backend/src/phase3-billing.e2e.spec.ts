@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { createTestSessionCookie } from './common/security/session.util';
 import supertest from 'supertest';
 const request: any = typeof supertest === 'function' ? supertest : ((supertest as any).default || supertest);
 import * as cookieParser from 'cookie-parser';
@@ -207,7 +208,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/billing')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')])
       .send({
         customerId: 'cust-1',
         items: [
@@ -274,7 +275,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .get('/api/v1/billing?search=Ramesh')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`]);
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')]);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -315,7 +316,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .get('/api/v1/billing/19092026000001')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`]);
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')]);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -363,7 +364,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .put('/api/v1/billing/inv-1')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')])
       .send({
         items: [
           {
@@ -403,7 +404,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .put('/api/v1/billing/inv-1')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')])
       .send({
         items: [
           {
@@ -432,7 +433,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/billing/inv-1/correction-request')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')])
       .send({
         reason: 'Customer requested change to contact number after 30 min window',
       });
@@ -460,7 +461,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .get('/api/v1/billing/correction-requests')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockAdminUser.id })).toString('base64')}`]);
+      .set('Cookie', [createTestSessionCookie(mockAdminUser.id, 'ADMIN')]);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -492,7 +493,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/billing/inv-1/invalidate')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockAdminUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockAdminUser.id, 'ADMIN')])
       .send({
         reason: 'Customer returned items',
       });
@@ -507,7 +508,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/billing/inv-1/invalidate')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockStaffUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockStaffUser.id, 'STAFF')])
       .send({
         reason: 'Staff trying to invalidate',
       });
@@ -539,7 +540,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/billing/inv-1/restore')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockAdminUser.id })).toString('base64')}`])
+      .set('Cookie', [createTestSessionCookie(mockAdminUser.id, 'ADMIN')])
       .send({
         reason: 'Restoring by owner',
       });
@@ -559,7 +560,7 @@ describe('Phase 3 Billing E2E Workflows & API Tests', () => {
 
     const res = await request(app.getHttpServer())
       .get('/api/v1/billing/analytics/summary')
-      .set('Cookie', [`session_id=${Buffer.from(JSON.stringify({ userId: mockAdminUser.id })).toString('base64')}`]);
+      .set('Cookie', [createTestSessionCookie(mockAdminUser.id, 'ADMIN')]);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

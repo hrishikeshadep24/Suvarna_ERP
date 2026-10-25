@@ -132,13 +132,9 @@ export const ReturnsView: React.FC = () => {
       <div className="bg-gradient-to-r from-indigo-950/40 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-2xl p-6 shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center space-x-2 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold">
-              <CornerDownLeft className="w-3.5 h-3.5" />
-              <span>Phases 4.3 &bull; 4.4 &bull; 4.5 Active</span>
-            </div>
-            <h1 className="text-2xl font-bold text-slate-100">Jewellery Returns & Settlement</h1>
+            <h1 className="text-2xl font-bold text-slate-100">Jewellery Returns & Refunds</h1>
             <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
-              Record physical returns against active sales invoices, track item-level conditions and weights, and administer mutually exclusive monetary refunds or customer store credits with zero duplicate ledger entries.
+              Record physical returns against active sales invoices, track item-level conditions and weights, and administer refunds or customer store credits.
             </p>
           </div>
 

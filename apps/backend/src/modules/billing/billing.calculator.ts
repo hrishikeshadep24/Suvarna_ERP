@@ -1,6 +1,7 @@
 export const TOLA_GRAM_EQUIVALENT = 11.6638;
 
 export interface CalculatedItem {
+  inventoryItemId?: string | null;
   categoryId?: string | null;
   categoryName: string;
   description: string;
@@ -57,6 +58,7 @@ export function calculateTolaRate(ratePerGram: number): number {
 
 export function calculateItem(
   item: {
+    inventoryItemId?: string | null;
     categoryId?: string | null;
     categoryName: string;
     description: string;
@@ -115,6 +117,7 @@ export function calculateItem(
   const totalItemAmount = roundCurrency(taxableAmount + gstAmount);
 
   return {
+    inventoryItemId: item.inventoryItemId || null,
     categoryId: item.categoryId || null,
     categoryName: item.categoryName,
     description: item.description,

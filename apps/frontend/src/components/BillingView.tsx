@@ -7,6 +7,7 @@ import {
   SalesInvoiceDto,
   BillCorrectionRequestDto,
   CreateSalesInvoiceItemInput,
+  CreateOldGoldExchangeItemInput,
 } from '@jewellery-erp/shared';
 import {
   Receipt,
@@ -31,7 +32,11 @@ import {
   RotateCcw,
   Percent,
   Tag,
+  Printer,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { numberToIndianWords } from '../utils/numberToWords';
 
 const TOLA_GRAM = 11.6638;
 
@@ -140,9 +145,23 @@ export const BillingView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [dateQuery, setDateQuery] = useState('');
 
-  // Slip Modal
+  // Slip & Print Modal
   const [selectedBillForSlip, setSelectedBillForSlip] = useState<SalesInvoiceDto | null>(null);
   const [slipModalOpen, setSlipModalOpen] = useState(false);
+  const [printFormat, setPrintFormat] = useState<'A4' | 'THERMAL'>('A4');
+
+  // Old Gold Trade-In State
+  const [oldGoldItems, setOldGoldItems] = useState<CreateOldGoldExchangeItemInput[]>([]);
+  const [showOldGoldForm, setShowOldGoldForm] = useState(false);
+  const [draftOldGold, setDraftOldGold] = useState<CreateOldGoldExchangeItemInput>({
+    description: '',
+    grossWeight: 0,
+    dustMeltingDeduction: 0,
+    netFineWeight: 0,
+    purityPercentage: 91.6,
+    ratePerGram: 0,
+    totalExchangeValue: 0,
+  });
 
   // Invalidation Modal (Admin Only)
   const [invalidatingBill, setInvalidatingBill] = useState<SalesInvoiceDto | null>(null);
@@ -462,6 +481,53 @@ export const BillingView: React.FC = () => {
     setBillItems(billItems.filter((_, idx) => idx !== index));
   };
 
+  // Old Gold Handlers
+  const handleAddOldGoldItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draftOldGold.description.trim()) {
+      showNotification('error', 'Please enter old gold item description');
+      return;
+    }
+    if (draftOldGold.grossWeight <= 0) {
+      showNotification('error', 'Gross weight must be greater than 0');
+      return;
+    }
+    if (draftOldGold.ratePerGram <= 0) {
+      showNotification('error', 'Rate per gram must be greater than 0');
+      return;
+    }
+
+    const dustDeduction = draftOldGold.dustMeltingDeduction || 0;
+    const netFineWeight = Math.max(0, draftOldGold.grossWeight - dustDeduction);
+    const totalExchangeValue = Math.round(((netFineWeight * draftOldGold.purityPercentage) / 100) * draftOldGold.ratePerGram);
+
+    const newItem: CreateOldGoldExchangeItemInput = {
+      description: draftOldGold.description.trim(),
+      grossWeight: Math.round(draftOldGold.grossWeight * 1000) / 1000,
+      dustMeltingDeduction: Math.round(dustDeduction * 1000) / 1000,
+      netFineWeight: Math.round(netFineWeight * 1000) / 1000,
+      purityPercentage: draftOldGold.purityPercentage,
+      ratePerGram: draftOldGold.ratePerGram,
+      totalExchangeValue,
+    };
+
+    setOldGoldItems([...oldGoldItems, newItem]);
+    setDraftOldGold({
+      description: '',
+      grossWeight: 0,
+      dustMeltingDeduction: 0,
+      netFineWeight: 0,
+      purityPercentage: 91.6,
+      ratePerGram: 0,
+      totalExchangeValue: 0,
+    });
+    showNotification('success', 'Old Gold exchange item added');
+  };
+
+  const handleRemoveOldGoldItem = (index: number) => {
+    setOldGoldItems(oldGoldItems.filter((_, idx) => idx !== index));
+  };
+
   // Live bill totals calculation
   const calculateBillTotals = () => {
     const defaultGst = settings ? Number(settings.defaultGstRate) : 3.0;
@@ -489,6 +555,12 @@ export const BillingView: React.FC = () => {
     const finalAmount = Math.round(unroundedTotal);
     const roundOff = Math.round((finalAmount - unroundedTotal) * 100) / 100;
 
+    const totalOldGoldDeduction = oldGoldItems.reduce(
+      (sum, og) => sum + (Number(og.totalExchangeValue) || 0),
+      0,
+    );
+    const netPayable = Math.max(0, finalAmount - totalOldGoldDeduction);
+
     return {
       subtotal: Math.round(subtotal * 100) / 100,
       totalDiscount: Math.round(totalDiscount * 100) / 100,
@@ -499,6 +571,8 @@ export const BillingView: React.FC = () => {
       sgst: Math.round((totalTax - totalTax / 2) * 100) / 100,
       roundOff,
       finalAmount,
+      totalOldGoldDeduction,
+      netPayable,
     };
   };
 
@@ -517,9 +591,11 @@ export const BillingView: React.FC = () => {
 
     setCreatingBill(true);
     try {
-      const payload = {
+      const payload: any = {
         customerId: selectedCustomer.id,
         items: billItems,
+        oldGoldItems: oldGoldItems.length > 0 ? oldGoldItems : undefined,
+        oldGoldDeduction: billTotals.totalOldGoldDeduction > 0 ? billTotals.totalOldGoldDeduction : undefined,
         paymentMode,
         discountType,
         overallDiscountPercentage: discountType === 'OVERALL' ? overallDiscountPercentage : undefined,
@@ -533,6 +609,8 @@ export const BillingView: React.FC = () => {
         setSlipModalOpen(true);
         // Reset form
         setBillItems([]);
+        setOldGoldItems([]);
+        setShowOldGoldForm(false);
         setSelectedCustomer(null);
         setCustomerSearchQuery('');
         setBillNotes('');
@@ -816,7 +894,7 @@ export const BillingView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-100 flex items-center space-x-2.5">
             <Receipt className="w-7 h-7 text-amber-500" />
-            <span>Sales & Billing Hub</span>
+            <span>Sales & Billing</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             Real Jewellery Shop Counter Operations &bull; Autocomplete Customer &bull; Metal & Purity Rates &bull; Stone Work &bull; GST Slip
@@ -1508,6 +1586,159 @@ export const BillingView: React.FC = () => {
               )}
             </div>
 
+            {/* Old Gold Trade-In Card */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>Old Gold Trade-In ({oldGoldItems.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowOldGoldForm(!showOldGoldForm)}
+                  className="flex items-center space-x-1 text-xs text-amber-400 hover:text-amber-300 font-medium"
+                >
+                  <span>{showOldGoldForm ? 'Collapse' : '+ Add Trade-In'}</span>
+                  {showOldGoldForm ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              {showOldGoldForm && (
+                <form onSubmit={handleAddOldGoldItem} className="space-y-3 pt-2 text-xs">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Description / Item Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Old 22K Bangle / Broken Chain"
+                      value={draftOldGold.description}
+                      onChange={(e) => setDraftOldGold({ ...draftOldGold, description: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Gross Wt (g) *</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        required
+                        placeholder="0.000"
+                        value={draftOldGold.grossWeight || ''}
+                        onChange={(e) => {
+                          const gw = parseFloat(e.target.value) || 0;
+                          const nfw = Math.max(0, gw - (draftOldGold.dustMeltingDeduction || 0));
+                          const val = Math.round(((nfw * draftOldGold.purityPercentage) / 100) * draftOldGold.ratePerGram);
+                          setDraftOldGold({ ...draftOldGold, grossWeight: gw, netFineWeight: nfw, totalExchangeValue: val });
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Deduction (g)</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        placeholder="0.000"
+                        value={draftOldGold.dustMeltingDeduction || ''}
+                        onChange={(e) => {
+                          const ded = parseFloat(e.target.value) || 0;
+                          const nfw = Math.max(0, draftOldGold.grossWeight - ded);
+                          const val = Math.round(((nfw * draftOldGold.purityPercentage) / 100) * draftOldGold.ratePerGram);
+                          setDraftOldGold({ ...draftOldGold, dustMeltingDeduction: ded, netFineWeight: nfw, totalExchangeValue: val });
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-slate-200 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Purity (%) *</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                        required
+                        value={draftOldGold.purityPercentage}
+                        onChange={(e) => {
+                          const pur = parseFloat(e.target.value) || 0;
+                          const nfw = Math.max(0, draftOldGold.grossWeight - (draftOldGold.dustMeltingDeduction || 0));
+                          const val = Math.round(((nfw * pur) / 100) * draftOldGold.ratePerGram);
+                          setDraftOldGold({ ...draftOldGold, purityPercentage: pur, totalExchangeValue: val });
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Rate (₹/g) *</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="1"
+                        required
+                        placeholder="Rate / g"
+                        value={draftOldGold.ratePerGram || ''}
+                        onChange={(e) => {
+                          const rate = parseFloat(e.target.value) || 0;
+                          const nfw = Math.max(0, draftOldGold.grossWeight - (draftOldGold.dustMeltingDeduction || 0));
+                          const val = Math.round(((nfw * draftOldGold.purityPercentage) / 100) * rate);
+                          setDraftOldGold({ ...draftOldGold, ratePerGram: rate, totalExchangeValue: val });
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-slate-200 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-slate-400">
+                      Val: <strong className="text-amber-400 font-mono">₹{draftOldGold.totalExchangeValue.toLocaleString('en-IN')}</strong>
+                    </span>
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs"
+                    >
+                      + Add Item
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Added Old Gold Items List */}
+              {oldGoldItems.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  {oldGoldItems.map((og, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-xs">
+                      <div>
+                        <span className="font-semibold text-slate-200 block">{og.description}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {og.grossWeight}g (Net: {og.netFineWeight}g) @ ₹{og.ratePerGram}/g ({og.purityPercentage}%)
+                        </span>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <span className="font-mono font-bold text-amber-400">₹{og.totalExchangeValue.toLocaleString('en-IN')}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOldGoldItem(idx)}
+                          className="text-slate-500 hover:text-red-400 p-0.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex justify-between items-center text-xs pt-1 font-bold text-amber-300">
+                    <span>Total Old Gold Credit</span>
+                    <span className="font-mono">₹{billTotals.totalOldGoldDeduction.toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Bill Summary */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5 border-b border-slate-800 pb-2">
@@ -1548,10 +1779,24 @@ export const BillingView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-between items-center pt-3 border-t-2 border-slate-800 text-slate-100">
-                  <span className="font-bold text-sm">Final Bill Amount</span>
-                  <span className="font-bold text-lg text-amber-400 font-mono">
+                <div className="flex justify-between items-center pt-2 text-slate-200">
+                  <span className="font-medium">Total Bill Value</span>
+                  <span className="font-mono font-bold text-amber-400">
                     ₹{billTotals.finalAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+
+                {billTotals.totalOldGoldDeduction > 0 && (
+                  <div className="flex justify-between text-amber-400 pt-2 font-semibold">
+                    <span>Less: Old Gold Trade-In</span>
+                    <span className="font-mono">-₹{billTotals.totalOldGoldDeduction.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-between items-center pt-3 border-t-2 border-slate-800 text-slate-100">
+                  <span className="font-bold text-sm">Net Payable ({paymentMode})</span>
+                  <span className="font-bold text-lg text-emerald-400 font-mono">
+                    ₹{billTotals.netPayable.toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
@@ -1919,203 +2164,484 @@ export const BillingView: React.FC = () => {
         </div>
       )}
 
-      {/* SLIP-STYLE BILL MODAL */}
+      {/* PROFESSIONAL INDIAN JEWELLERY TAX INVOICE & PRINT MODAL */}
       {slipModalOpen && selectedBillForSlip && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative my-8 animate-in fade-in zoom-in-95">
-            <button
-              onClick={() => setSlipModalOpen(false)}
-              className="absolute right-5 top-5 text-slate-400 hover:text-slate-100 p-1.5 rounded-full hover:bg-slate-800"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {/* Slip Paper Container */}
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-6 text-slate-200 shadow-inner font-sans space-y-6 relative overflow-hidden">
-              {/* Watermark if Invalid */}
-              {selectedBillForSlip.status === 'INVALID' && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-10">
-                  <span className="text-red-500/20 text-8xl font-black rotate-[-30deg] tracking-widest border-8 border-red-500/20 px-8 py-4 rounded-3xl">
-                    CANCELLED
-                  </span>
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl relative my-6 animate-in fade-in zoom-in-95">
+            {/* Top Toolbar / Modal Controls (Hidden in Print) */}
+            <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4 mb-4">
+              <div className="flex items-center space-x-2">
+                <span className="text-xs font-bold uppercase text-slate-400">Print Layout:</span>
+                <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPrintFormat('A4')}
+                    className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
+                      printFormat === 'A4'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    📄 A4 Tax Invoice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintFormat('THERMAL')}
+                    className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
+                      printFormat === 'THERMAL'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    🧾 80mm POS Slip
+                  </button>
                 </div>
-              )}
+              </div>
 
-              {/* Slip Header */}
-              <div className="text-center border-b border-slate-800 pb-4 space-y-1">
-                <h2 className="text-xl font-bold tracking-tight text-amber-400">
-                  {settings?.shopName || 'SUVARNA JEWELLERY'}
-                </h2>
-                <p className="text-[11px] text-slate-400">{settings?.address || 'Main Bazaar Road'}</p>
-                <p className="text-[11px] text-slate-400">
-                  GSTIN: <span className="font-mono text-slate-300">{settings?.gstin || '27AAAAA0000A1Z5'}</span> &bull; Phone: {settings?.phone || '+91 98765 43210'}
-                </p>
-                <div className="flex items-center justify-center gap-2 mt-2">
-                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                    TAX INVOICE SLIP
-                  </span>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold rounded-xl text-xs shadow-lg transition-all active:scale-95"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print {printFormat === 'A4' ? 'A4 Invoice' : '80mm Slip'}</span>
+                </button>
+
+                {selectedBillForSlip.status !== 'INVALID' && canStaffEdit(selectedBillForSlip).allowed && (
+                  <button
+                    type="button"
+                    onClick={() => openEditBillModal(selectedBillForSlip)}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold"
+                  >
+                    Edit Bill
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setSlipModalOpen(false)}
+                  className="p-2 text-slate-400 hover:text-slate-100 rounded-full hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Invoice Container */}
+            <div id="printable-invoice-container" className="overflow-x-auto bg-slate-950 p-2 sm:p-4 rounded-2xl">
+              {printFormat === 'A4' ? (
+                /* ==========================================================
+                   A4 PROFESSIONAL INDIAN JEWELLERY TAX INVOICE
+                   ========================================================== */
+                <div className="bg-white text-slate-900 font-sans p-6 sm:p-8 rounded-xl shadow-lg border border-slate-200 max-w-[210mm] mx-auto text-xs relative overflow-hidden">
+                  {/* Cancelled Watermark */}
                   {selectedBillForSlip.status === 'INVALID' && (
-                    <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/40">
-                      BILL INVALIDATED
-                    </span>
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-10">
+                      <span className="text-red-500/15 text-8xl font-black rotate-[-30deg] tracking-widest border-8 border-red-500/20 px-8 py-4 rounded-3xl">
+                        CANCELLED
+                      </span>
+                    </div>
                   )}
-                  {selectedBillForSlip.version > 1 && (
-                    <span className="inline-block px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">
-                      Version {selectedBillForSlip.version}
-                    </span>
-                  )}
-                </div>
-              </div>
 
-              {/* Bill & Customer Details Grid */}
-              <div className="grid grid-cols-2 gap-4 text-xs border-b border-slate-800/80 pb-4">
-                <div>
-                  <span className="text-[10px] text-slate-500 uppercase block font-semibold">Bill Details</span>
-                  <p className="font-bold text-slate-200 font-mono mt-0.5">#{selectedBillForSlip.invoiceNumber}</p>
-                  <p className="text-slate-400 font-mono text-[11px]">
-                    {new Date(selectedBillForSlip.createdAt).toLocaleDateString()} {new Date(selectedBillForSlip.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Billed By: <span className="text-slate-200 font-medium">{selectedBillForSlip.createdByName || 'Staff'}</span> ({selectedBillForSlip.createdByRole})
-                  </p>
-                </div>
+                  {/* Shop Details Header */}
+                  <div className="text-center border-b-2 border-slate-900 pb-3 mb-4 space-y-1">
+                    <h1 className="text-2xl font-black tracking-tight text-slate-950 uppercase">
+                      {settings?.shopName || 'SUVARNA JEWELLERY'}
+                    </h1>
+                    <p className="text-[11px] text-slate-600 font-medium">
+                      {settings?.address || 'Main Bazaar Road, Near Tower Clock, Maharashtra'}
+                    </p>
+                    <p className="text-[11px] text-slate-700">
+                      GSTIN: <span className="font-mono font-bold">{settings?.gstin || '27AAAAA0000A1Z5'}</span> &bull; State: {settings?.state || 'Maharashtra'} (Code: {settings?.stateCode || '27'}) &bull; Phone: {settings?.phone || '+91 98765 43210'}
+                    </p>
+                    <div className="pt-1">
+                      <span className="inline-block px-3 py-0.5 rounded text-[11px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                        TAX INVOICE
+                      </span>
+                    </div>
+                  </div>
 
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-500 uppercase block font-semibold">Customer Details</span>
-                  <p className="font-bold text-slate-200 mt-0.5">{selectedBillForSlip.customerName}</p>
-                  <p className="text-slate-400 font-mono text-[11px]">{selectedBillForSlip.customerPhone || '—'}</p>
-                </div>
-              </div>
+                  {/* Invoice & Customer Meta Grid */}
+                  <div className="grid grid-cols-2 gap-4 border border-slate-300 rounded-lg p-3 mb-4 text-[11px]">
+                    <div className="space-y-1 border-r border-slate-200 pr-3">
+                      <div>
+                        <span className="text-slate-500 block text-[9px] uppercase font-bold">Invoice Details</span>
+                        <p className="font-bold font-mono text-slate-900 text-xs">#{selectedBillForSlip.invoiceNumber}</p>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Invoice Date:</span>
+                        <span className="font-mono font-medium">
+                          {new Date(selectedBillForSlip.createdAt).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })} {new Date(selectedBillForSlip.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Cashier / Staff:</span>
+                        <span>{selectedBillForSlip.createdByName || 'Staff'} ({selectedBillForSlip.createdByRole})</span>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Place of Supply:</span>
+                        <span>{settings?.state || 'Maharashtra'} ({settings?.stateCode || '27'})</span>
+                      </div>
+                    </div>
 
-              {/* Itemized Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[11px] text-slate-300">
-                  <thead className="border-b border-slate-800 text-slate-400 uppercase text-[9px]">
-                    <tr>
-                      <th className="py-2">Item Description</th>
-                      <th className="py-2 font-mono">Net Wt</th>
-                      <th className="py-2 font-mono">Rate/g</th>
-                      <th className="py-2 font-mono">Tola Rate</th>
-                      <th className="py-2 font-mono">Disc</th>
-                      <th className="py-2 font-mono text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/50">
-                    {selectedBillForSlip.items?.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2.5 pr-2">
-                          <span className="font-bold text-slate-100 block">{it.categoryName}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {it.description} ({it.purity || it.metalType})
-                          </span>
-                          {it.hasStone && (
-                            <span className="text-[10px] text-amber-400 block">
-                              + Stone: {it.stoneType || 'Yes'} {it.stoneCarat ? `(${it.stoneCarat}ct)` : ''} (₹{it.stoneCharges})
-                            </span>
-                          )}
-                          {it.makingCharges > 0 && (
-                            <span className="text-[10px] text-slate-400 block">+ Making: ₹{it.makingCharges}</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 font-mono">{it.netWeight.toFixed(3)}g</td>
-                        <td className="py-2.5 font-mono">₹{it.metalRatePerGram}</td>
-                        <td className="py-2.5 font-mono text-amber-400">
-                          ₹{it.ratePerTola || Math.round(it.metalRatePerGram * TOLA_GRAM)}
-                        </td>
-                        <td className="py-2.5 font-mono text-emerald-400">
-                          {it.discountAmount > 0 ? `-₹${Math.round(it.discountAmount)}` : '—'}
-                        </td>
-                        <td className="py-2.5 font-mono font-bold text-slate-100 text-right">
-                          ₹{Math.round(it.totalItemAmount).toLocaleString('en-IN')}
-                        </td>
+                    <div className="space-y-1 pl-1">
+                      <div>
+                        <span className="text-slate-500 block text-[9px] uppercase font-bold">Billed To (Customer)</span>
+                        <p className="font-bold text-slate-900 text-xs">{selectedBillForSlip.customerName}</p>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Contact Number:</span>
+                        <span className="font-mono">{selectedBillForSlip.customerPhone || '—'}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Payment Terms:</span>
+                        <span className="font-bold uppercase text-emerald-700">Full Immediate Settlement</span>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>Reverse Charge (RCM):</span>
+                        <span>No</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Itemized Table */}
+                  <table className="w-full text-left border-collapse border border-slate-300 mb-4 text-[10px]">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-800 uppercase font-bold border-b border-slate-300">
+                        <th className="border border-slate-300 px-2 py-1.5 text-center w-8">#</th>
+                        <th className="border border-slate-300 px-2 py-1.5">Description of Jewellery</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-center">HSN</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-center">Purity</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Gross Wt</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Net Wt</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Rate/g</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Making (₹)</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Stone (₹)</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono">Disc (₹)</th>
+                        <th className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">Taxable (₹)</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {selectedBillForSlip.items?.map((it, idx) => (
+                        <tr key={idx} className="border-b border-slate-200">
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">{idx + 1}</td>
+                          <td className="border border-slate-300 px-2 py-1.5 font-medium">
+                            <span className="font-bold text-slate-900 block">{it.categoryName}</span>
+                            <span className="text-[9px] text-slate-600">{it.description}</span>
+                          </td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">7113</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">{it.purity}</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">{it.grossWeight.toFixed(3)}g</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-semibold">{it.netWeight.toFixed(3)}g</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">₹{it.metalRatePerGram}</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">₹{it.makingCharges}</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">
+                            {it.hasStone ? `₹${it.stoneCharges || 0}` : '—'}
+                          </td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono text-emerald-700">
+                            {it.discountAmount > 0 ? `-₹${Math.round(it.discountAmount)}` : '—'}
+                          </td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-bold">
+                            ₹{Math.round(it.taxableAmount || (it.totalItemAmount - it.gstAmount)).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
 
-              {/* Summary Totals */}
-              <div className="border-t border-slate-800 pt-3 space-y-1.5 text-xs">
-                <div className="flex justify-between text-slate-400">
-                  <span>Subtotal</span>
-                  <span className="font-mono">₹{selectedBillForSlip.grossItemsAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                </div>
-                {selectedBillForSlip.totalDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-400">
-                    <span>
-                      {selectedBillForSlip.discountType === 'OVERALL'
-                        ? `Overall Bill Discount (${selectedBillForSlip.overallDiscountPercentage || 0}%)`
-                        : 'Category Discount'}
-                    </span>
-                    <span className="font-mono">-₹{selectedBillForSlip.totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-slate-400">
-                  <span>Taxable Value</span>
-                  <span className="font-mono">₹{selectedBillForSlip.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>GST ({selectedBillForSlip.gstRate}%)</span>
-                  <span className="font-mono">₹{selectedBillForSlip.totalTaxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                </div>
-                {selectedBillForSlip.roundOff !== 0 && (
-                  <div className="flex justify-between text-slate-400">
-                    <span>Round Off</span>
-                    <span className="font-mono">₹{selectedBillForSlip.roundOff.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center pt-2 border-t border-slate-800 font-bold text-sm text-slate-100">
-                  <span>Total Amount Paid</span>
-                  <span className="text-amber-400 font-mono text-base">
-                    ₹{selectedBillForSlip.netAmount.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="flex justify-between text-[11px] text-slate-400 pt-1">
-                  <span>Payment Mode</span>
-                  <span className="font-bold text-emerald-400 uppercase font-mono">
-                    {selectedBillForSlip.payments?.[0]?.paymentMode || 'CASH'} (PAID IN FULL)
-                  </span>
-                </div>
-              </div>
+                  {/* Old Gold Trade-In Table (if any) */}
+                  {selectedBillForSlip.oldGoldExchanges && selectedBillForSlip.oldGoldExchanges.length > 0 && (
+                    <div className="mb-4">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-800 block mb-1">
+                        Old Gold Exchange / Trade-In Particulars
+                      </span>
+                      <table className="w-full text-left border-collapse border border-slate-300 text-[10px]">
+                        <thead>
+                          <tr className="bg-amber-50 text-slate-800 uppercase font-bold border-b border-slate-300">
+                            <th className="border border-slate-300 px-2 py-1 text-center w-8">#</th>
+                            <th className="border border-slate-300 px-2 py-1">Old Gold Item Description</th>
+                            <th className="border border-slate-300 px-2 py-1 text-right font-mono">Gross Wt</th>
+                            <th className="border border-slate-300 px-2 py-1 text-right font-mono">Melting Ded.</th>
+                            <th className="border border-slate-300 px-2 py-1 text-right font-mono">Net Fine Wt</th>
+                            <th className="border border-slate-300 px-2 py-1 text-center font-mono">Purity %</th>
+                            <th className="border border-slate-300 px-2 py-1 text-right font-mono">Rate (₹/g)</th>
+                            <th className="border border-slate-300 px-2 py-1 text-right font-mono font-bold">Exchange Value (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedBillForSlip.oldGoldExchanges.map((og, idx) => (
+                            <tr key={idx} className="border-b border-slate-200">
+                              <td className="border border-slate-300 px-2 py-1 text-center font-mono">{idx + 1}</td>
+                              <td className="border border-slate-300 px-2 py-1 font-medium">{og.description}</td>
+                              <td className="border border-slate-300 px-2 py-1 text-right font-mono">{og.grossWeight.toFixed(3)}g</td>
+                              <td className="border border-slate-300 px-2 py-1 text-right font-mono">{og.dustMeltingDeduction.toFixed(3)}g</td>
+                              <td className="border border-slate-300 px-2 py-1 text-right font-mono font-semibold">{og.netFineWeight.toFixed(3)}g</td>
+                              <td className="border border-slate-300 px-2 py-1 text-center font-mono">{og.purityPercentage}%</td>
+                              <td className="border border-slate-300 px-2 py-1 text-right font-mono">₹{og.ratePerGram}</td>
+                              <td className="border border-slate-300 px-2 py-1 text-right font-mono font-bold text-amber-800">
+                                ₹{Math.round(og.totalExchangeValue).toLocaleString('en-IN')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
 
-              {/* History / Audit Section */}
-              {selectedBillForSlip.history && selectedBillForSlip.history.length > 0 && (
-                <div className="border-t border-slate-800 pt-3 space-y-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 flex items-center space-x-1">
-                    <History className="w-3.5 h-3.5" />
-                    <span>Audit & Revision History ({selectedBillForSlip.history.length})</span>
-                  </span>
-                  <div className="space-y-1.5 text-[10px] font-mono text-slate-400 max-h-32 overflow-y-auto">
-                    {selectedBillForSlip.history.map((h, i) => (
-                      <div key={i} className="bg-slate-900 p-2 rounded-lg border border-slate-800/80">
-                        <div className="flex justify-between text-slate-300">
-                          <span className="font-bold text-amber-400">Version {h.version}</span>
-                          <span>{new Date(h.createdAt).toLocaleDateString()} {new Date(h.createdAt).toLocaleTimeString()}</span>
+                  {/* Summary Totals & Amount in Words */}
+                  <div className="grid grid-cols-2 gap-4 border border-slate-300 rounded-lg p-3 mb-4">
+                    <div className="space-y-2 border-r border-slate-200 pr-3">
+                      <div>
+                        <span className="text-[10px] text-slate-500 uppercase font-bold block">Invoice Amount in Words</span>
+                        <p className="text-xs font-bold text-slate-900 italic mt-0.5">
+                          {numberToIndianWords(selectedBillForSlip.netAmount)}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 text-[10px] space-y-1">
+                        <p className="text-slate-600">
+                          <strong>Mode of Settlement:</strong>{' '}
+                          <span className="font-bold text-slate-900 uppercase">
+                            {selectedBillForSlip.payments?.[0]?.paymentMode || 'CASH'}
+                          </span>
+                        </p>
+                        <p className="text-slate-600">
+                          <strong>Settlement Status:</strong>{' '}
+                          <span className="font-bold text-emerald-700 uppercase">Paid in Full</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 text-[11px] font-mono">
+                      <div className="flex justify-between text-slate-700">
+                        <span>Gross Items Value:</span>
+                        <span>₹{selectedBillForSlip.grossItemsAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      {selectedBillForSlip.totalDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700 font-medium">
+                          <span>Discount:</span>
+                          <span>-₹{selectedBillForSlip.totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                         </div>
-                        <p className="mt-0.5 text-slate-400">Modified by: {h.changedByName} ({h.changedByRole})</p>
-                        <p className="text-slate-300 italic">"{h.changeReason}"</p>
+                      )}
+                      <div className="flex justify-between text-slate-700 font-semibold border-t border-slate-200 pt-1">
+                        <span>Taxable Amount:</span>
+                        <span>₹{selectedBillForSlip.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST ({selectedBillForSlip.gstRate / 2}%):</span>
+                        <span>₹{selectedBillForSlip.cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST ({selectedBillForSlip.gstRate / 2}%):</span>
+                        <span>₹{selectedBillForSlip.sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      {selectedBillForSlip.roundOff !== 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>Round Off:</span>
+                          <span>₹{selectedBillForSlip.roundOff.toFixed(2)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-bold text-xs text-slate-900 border-t border-slate-300 pt-1">
+                        <span>Total Invoice Amount:</span>
+                        <span>₹{selectedBillForSlip.netAmount.toLocaleString('en-IN')}</span>
+                      </div>
+                      {Number(selectedBillForSlip.oldGoldDeduction) > 0 && (
+                        <div className="flex justify-between font-bold text-xs text-amber-800">
+                          <span>Less: Old Gold Trade-In:</span>
+                          <span>-₹{Number(selectedBillForSlip.oldGoldDeduction).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-black text-sm text-slate-950 border-t-2 border-slate-900 pt-1 bg-amber-50 px-1 rounded">
+                        <span>Net Paid Amount:</span>
+                        <span>₹{selectedBillForSlip.paidAmount.toLocaleString('en-IN')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Declarations & Signatures */}
+                  <div className="border-t border-slate-300 pt-3 grid grid-cols-2 gap-4 text-[9px] text-slate-600">
+                    <div className="space-y-1">
+                      <span className="font-bold text-slate-900 block uppercase">Terms & Conditions</span>
+                      <ol className="list-decimal pl-3 space-y-0.5">
+                        <li>Goods once sold will only be exchanged or taken back as per shop policy with original invoice.</li>
+                        <li>Precious metal purity is certified and hallmarked as per BIS standards.</li>
+                        <li>Subject to {settings?.state || 'Maharashtra'} jurisdiction only.</li>
+                      </ol>
+                      <div className="pt-6">
+                        <div className="border-t border-slate-400 w-36 pt-1 text-center font-medium">
+                          Customer Signature
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col justify-between items-end text-right">
+                      <div>
+                        <span className="font-bold text-slate-900 uppercase block">
+                          For {settings?.shopName || 'SUVARNA JEWELLERY'}
+                        </span>
+                      </div>
+                      <div className="pt-8">
+                        <div className="border-t border-slate-400 w-44 pt-1 text-center font-medium">
+                          Authorized Signatory
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ==========================================================
+                   80MM THERMAL RECEIPT / POS SLIP FORMAT
+                   ========================================================== */
+                <div className="bg-white text-slate-900 font-mono p-4 rounded-xl shadow-lg border border-slate-200 max-w-[80mm] mx-auto text-[11px] leading-tight space-y-3">
+                  {/* Cancelled Watermark */}
+                  {selectedBillForSlip.status === 'INVALID' && (
+                    <div className="text-center bg-red-100 text-red-700 py-1 font-bold text-xs uppercase border border-red-300 rounded">
+                      *** INVOICE CANCELLED ***
+                    </div>
+                  )}
+
+                  {/* Header */}
+                  <div className="text-center space-y-0.5 border-b border-dashed border-slate-400 pb-2">
+                    <h2 className="font-bold text-sm tracking-wide uppercase">
+                      {settings?.shopName || 'SUVARNA JEWELLERY'}
+                    </h2>
+                    <p className="text-[10px]">{settings?.address || 'Main Bazaar'}</p>
+                    <p className="text-[10px]">GSTIN: {settings?.gstin || '27AAAAA0000A1Z5'}</p>
+                    <p className="text-[10px]">Phone: {settings?.phone || '+91 98765 43210'}</p>
+                    <div className="font-bold pt-1 text-xs">*** TAX INVOICE ***</div>
+                  </div>
+
+                  {/* Metadata */}
+                  <div className="space-y-0.5 text-[10px] border-b border-dashed border-slate-400 pb-2">
+                    <div className="flex justify-between">
+                      <span>Bill No:</span>
+                      <span className="font-bold">#{selectedBillForSlip.invoiceNumber}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Date:</span>
+                      <span>
+                        {new Date(selectedBillForSlip.createdAt).toLocaleDateString('en-IN')}{' '}
+                        {new Date(selectedBillForSlip.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Customer:</span>
+                      <span className="font-bold">{selectedBillForSlip.customerName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Phone:</span>
+                      <span>{selectedBillForSlip.customerPhone || '—'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Cashier:</span>
+                      <span>{selectedBillForSlip.createdByName || 'Staff'}</span>
+                    </div>
+                  </div>
+
+                  {/* Items */}
+                  <div className="border-b border-dashed border-slate-400 pb-2 space-y-1">
+                    <div className="flex justify-between font-bold text-[10px] uppercase border-b border-slate-300 pb-0.5">
+                      <span>Item</span>
+                      <span>Wt / Rate</span>
+                      <span>Amount</span>
+                    </div>
+                    {selectedBillForSlip.items?.map((it, idx) => (
+                      <div key={idx} className="text-[10px]">
+                        <div className="font-bold">{it.categoryName} ({it.purity})</div>
+                        <div className="flex justify-between text-slate-600">
+                          <span>{it.netWeight.toFixed(3)}g @ ₹{it.metalRatePerGram}/g</span>
+                          <span className="font-bold text-slate-900">₹{Math.round(it.totalItemAmount).toLocaleString('en-IN')}</span>
+                        </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Old Gold Trade-In (if any) */}
+                  {Number(selectedBillForSlip.oldGoldDeduction) > 0 && (
+                    <div className="border-b border-dashed border-slate-400 pb-2 text-[10px] space-y-0.5">
+                      <div className="font-bold text-amber-900">Old Gold Trade-In:</div>
+                      {selectedBillForSlip.oldGoldExchanges?.map((og, idx) => (
+                        <div key={idx} className="flex justify-between text-slate-700">
+                          <span>{og.description} ({og.netFineWeight.toFixed(3)}g)</span>
+                          <span className="font-bold">-₹{Math.round(og.totalExchangeValue).toLocaleString('en-IN')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Totals */}
+                  <div className="space-y-0.5 text-[10px] border-b border-dashed border-slate-400 pb-2">
+                    <div className="flex justify-between">
+                      <span>Subtotal:</span>
+                      <span>₹{selectedBillForSlip.grossItemsAmount.toFixed(2)}</span>
+                    </div>
+                    {selectedBillForSlip.totalDiscount > 0 && (
+                      <div className="flex justify-between text-emerald-800">
+                        <span>Discount:</span>
+                        <span>-₹{selectedBillForSlip.totalDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <span>Taxable:</span>
+                      <span>₹{selectedBillForSlip.taxableAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>CGST ({selectedBillForSlip.gstRate / 2}%):</span>
+                      <span>₹{selectedBillForSlip.cgstAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>SGST ({selectedBillForSlip.gstRate / 2}%):</span>
+                      <span>₹{selectedBillForSlip.sgstAmount.toFixed(2)}</span>
+                    </div>
+                    {selectedBillForSlip.roundOff !== 0 && (
+                      <div className="flex justify-between">
+                        <span>Round Off:</span>
+                        <span>₹{selectedBillForSlip.roundOff.toFixed(2)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold text-xs pt-1 border-t border-slate-300">
+                      <span>Bill Total:</span>
+                      <span>₹{selectedBillForSlip.netAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                    {Number(selectedBillForSlip.oldGoldDeduction) > 0 && (
+                      <div className="flex justify-between font-bold text-xs text-amber-800">
+                        <span>Old Gold:</span>
+                        <span>-₹{Number(selectedBillForSlip.oldGoldDeduction).toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-black text-xs pt-1 border-t-2 border-slate-800">
+                      <span>Net Paid:</span>
+                      <span>₹{selectedBillForSlip.paidAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-[9px] text-slate-600">
+                      <span>Mode:</span>
+                      <span className="font-bold uppercase">{selectedBillForSlip.payments?.[0]?.paymentMode || 'CASH'}</span>
+                    </div>
+                  </div>
+
+                  {/* Footer */}
+                  <div className="text-center text-[9px] text-slate-600 space-y-0.5 pt-1">
+                    <p>Thank You For Your Visit!</p>
+                    <p>Hallmark 100% Certified Purity</p>
+                    <p>*** Please preserve this slip ***</p>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Modal Actions */}
-            <div className="flex justify-end gap-3 mt-6">
-              {selectedBillForSlip.status !== 'INVALID' && canStaffEdit(selectedBillForSlip).allowed && (
-                <button
-                  onClick={() => openEditBillModal(selectedBillForSlip)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold"
-                >
-                  Edit This Bill
-                </button>
-              )}
+            {/* Modal Bottom Actions */}
+            <div className="no-print flex justify-end gap-3 mt-4 pt-3 border-t border-slate-800">
               <button
+                type="button"
                 onClick={() => setSlipModalOpen(false)}
-                className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs"
+                className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-xs"
               >
-                Done
+                Close
               </button>
             </div>
           </div>

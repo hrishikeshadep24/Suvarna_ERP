@@ -10,6 +10,11 @@ import { BillingModule } from './modules/billing/billing.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { ReturnsModule } from './modules/returns/returns.module';
 import { RefundsModule } from './modules/refunds/refunds.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
+import { ProfitabilityModule } from './modules/profitability/profitability.module';
+import { RetentionModule } from './modules/retention/retention.module';
 
 @Module({
   imports: [
@@ -26,6 +31,11 @@ import { RefundsModule } from './modules/refunds/refunds.module';
     LedgerModule,
     ReturnsModule,
     RefundsModule,
+    AnalyticsModule,
+    InventoryModule,
+    ExpensesModule,
+    ProfitabilityModule,
+    RetentionModule,
   ],
   controllers: [],
   providers: [PrismaService],

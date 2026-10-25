@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Tag,
   PlusCircle,
+  Download,
 } from 'lucide-react';
 
 interface CustomerLedgerModalProps {
@@ -73,6 +74,31 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
   // Adjustment Modal State (Admin only)
   const [adjustmentModalOpen, setAdjustmentModalOpen] = useState(false);
   const [adjustmentSuccessMessage, setAdjustmentSuccessMessage] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const handleExportStatement = async () => {
+    setExporting(true);
+    try {
+      let url = `/api/v1/customers/${customer.id}/statement/export?`;
+      if (startDate) url += `startDate=${encodeURIComponent(startDate)}&`;
+      if (endDate) url += `endDate=${encodeURIComponent(endDate)}&`;
+
+      const response = await api.get(url, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'text/csv' });
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.setAttribute('download', `customer_statement_${customer.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err: any) {
+      console.error('Failed to export customer statement', err);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Fetch Authoritative Statement
   const fetchStatement = async () => {
@@ -287,6 +313,15 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                 </button>
               </>
             )}
+            <button
+              onClick={handleExportStatement}
+              disabled={exporting}
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-xl text-xs font-semibold transition-all active:scale-95"
+              title="Download customer account statement as CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exporting ? 'Exporting...' : 'Export Statement (CSV)'}</span>
+            </button>
             <button
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"

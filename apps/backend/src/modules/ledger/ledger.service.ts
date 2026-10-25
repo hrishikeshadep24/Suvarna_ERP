@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { Prisma } from '@prisma/client';
+import { generateCsv } from '../../common/utils/csv.util';
 import {
   LedgerEntryType,
   LedgerEntryStatus,
@@ -671,5 +672,69 @@ export class LedgerService {
     });
 
     return entries.map((e) => this.mapLedgerEntry(e));
+  }
+
+  /**
+   * Export Customer Account Statement as secure CSV
+   */
+  async exportCustomerStatementCsv(customerId: string, query?: { startDate?: string; endDate?: string }): Promise<string> {
+    const customer = await this.prisma.customer.findUnique({
+      where: { id: customerId },
+    });
+    if (!customer) {
+      throw new NotFoundException(`Customer with ID "${customerId}" not found`);
+    }
+
+    const where: any = { customerId };
+    if (query?.startDate || query?.endDate) {
+      where.date = {};
+      if (query.startDate) where.date.gte = new Date(query.startDate);
+      if (query.endDate) where.date.lte = new Date(query.endDate + 'T23:59:59.999Z');
+    }
+
+    const entries = await this.prisma.customerLedgerEntry.findMany({
+      where,
+      include: {
+        referenceInvoice: { select: { invoiceNumber: true } },
+        referencePayment: { select: { receiptNumber: true } },
+        referenceReturn: { select: { returnNumber: true } },
+        referenceRefund: { select: { refundNumber: true } },
+      },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    const headers = [
+      'Date',
+      'Entry Type',
+      'Reference Number',
+      'Remarks',
+      'Debit Amount (INR)',
+      'Credit Amount (INR)',
+      'Running Balance (INR)',
+      'Status',
+    ];
+
+    const rows = entries.map((e) => {
+      const ref =
+        e.referenceInvoice?.invoiceNumber ||
+        e.referencePayment?.receiptNumber ||
+        e.referenceReturn?.returnNumber ||
+        e.referenceRefund?.refundNumber ||
+        e.referenceInvoiceId ||
+        '';
+
+      return [
+        e.date instanceof Date ? e.date.toISOString().slice(0, 10) : String(e.date).slice(0, 10),
+        e.entryType,
+        ref,
+        e.remarks || '',
+        Number(e.debitAmount),
+        Number(e.creditAmount),
+        Number(e.runningBalance),
+        e.status,
+      ];
+    });
+
+    return generateCsv(headers, rows);
   }
 }

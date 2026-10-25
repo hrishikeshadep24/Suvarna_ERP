@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Query, Body, UseGuards, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query, Body, UseGuards, BadRequestException, Res } from '@nestjs/common';
 import { LedgerService } from './ledger.service';
 import { AuthGuard } from '../../common/guards/auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -25,6 +25,21 @@ export class LedgerController {
       success: true,
       data: statement,
     };
+  }
+
+  @Get(['statement/export', 'export'])
+  @UseGuards(AuthGuard)
+  async exportStatement(
+    @Param('id') customerId: string,
+    @Res() res: any,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    const csv = await this.ledgerService.exportCustomerStatementCsv(customerId, { startDate, endDate });
+    const filename = `customer_statement_${customerId.slice(0, 8)}_${new Date().toISOString().slice(0, 10)}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(csv);
   }
 
   @Get('ledger')

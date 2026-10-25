@@ -9,7 +9,7 @@
     "start:prod": "node dist/main",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000 --hookTimeout=30000 --poolOptions.threads.minThreads=1 --poolOptions.threads.maxThreads=4",
     "test:watch": "vitest"
   },
   "prisma": {

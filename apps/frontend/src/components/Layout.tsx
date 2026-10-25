@@ -12,6 +12,7 @@ import {
   Layers,
   Settings,
   CornerDownLeft,
+  Boxes,
 } from 'lucide-react';
 
 interface LayoutProps {
@@ -32,6 +33,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'billing', label: 'Sales & Billing', icon: Receipt },
+    { id: 'inventory', label: 'Inventory & Operations', icon: Boxes },
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'returns', label: 'Returns & Refunds', icon: CornerDownLeft },
     { id: 'categories', label: 'Categories', icon: Layers },
@@ -49,13 +51,8 @@ export const Layout: React.FC<LayoutProps> = ({
               <Gem className="w-6 h-6 text-slate-950" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-lg text-slate-100 tracking-tight">SUVARNA</span>
-                <span className="text-xs bg-amber-500/10 border border-amber-500/30 text-amber-400 px-2 py-0.5 rounded-full font-medium">
-                  Phase 3.1 + Phase 4
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block -mt-0.5">Jewellery ERP</span>
+              <span className="font-bold text-lg text-slate-100 tracking-tight block leading-tight">SUVARNA</span>
+              <span className="text-[10px] text-slate-400 block font-medium">Jewellery ERP</span>
             </div>
           </div>
 
@@ -127,8 +124,8 @@ export const Layout: React.FC<LayoutProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-4 px-6 text-center text-xs text-slate-600">
-        SUVARNA Jewellery ERP &bull; Modular Monolith &bull; Bill-Centric Design for Small Jewellers &bull; Phase 3.1 & Phase 4 Unified
+      <footer className="border-t border-slate-900 bg-slate-950 py-4 px-6 text-center text-xs text-slate-500">
+        SUVARNA Jewellery ERP &bull; Simplifying Jewellery Retail Operations
       </footer>
     </div>
   );

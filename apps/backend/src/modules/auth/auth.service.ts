@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import * as bcrypt from 'bcryptjs';
 import { LoginInput } from '@jewellery-erp/shared';
+import { signSession } from '../../common/security/session.util';
 
 @Injectable()
 export class AuthService {
@@ -21,7 +22,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Generate Session ID (base64 encoded JSON token payload)
+    // Generate secure HMAC-SHA-256 signed session token
     const sessionPayload = {
       userId: user.id,
       email: user.email,
@@ -29,7 +30,7 @@ export class AuthService {
       createdAt: new Date().toISOString(),
     };
 
-    const sessionId = Buffer.from(JSON.stringify(sessionPayload)).toString('base64');
+    const sessionId = signSession(sessionPayload);
 
     return {
       user: {

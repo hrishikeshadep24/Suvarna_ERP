@@ -1,5 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { verifySession } from '../security/session.util';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -13,12 +14,8 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Authentication session required');
     }
 
-    // In a stateless/signed-session setup or database lookup:
-    // Decode or lookup user session from database/memory:
     try {
-      const decodedPayload = JSON.parse(
-        Buffer.from(sessionId, 'base64').toString('utf-8')
-      );
+      const decodedPayload = verifySession(sessionId);
 
       if (!decodedPayload?.userId) {
         throw new UnauthorizedException('Invalid authentication session');
@@ -32,11 +29,11 @@ export class AuthGuard implements CanActivate {
         throw new UnauthorizedException('User account is inactive or deleted');
       }
 
-      // Attach user to request context
+      // Attach authenticated user to request context
       request.user = user;
       return true;
-    } catch (err) {
-      throw new UnauthorizedException('Session expired or invalid token');
+    } catch (err: any) {
+      throw new UnauthorizedException(err.message || 'Session expired or invalid token');
     }
   }
 }

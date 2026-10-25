@@ -8,10 +8,11 @@ import { CustomersView } from './components/CustomersView';
 import { CategoriesView } from './components/CategoriesView';
 import { SettingsView } from './components/SettingsView';
 import { ReturnsView } from './components/ReturnsView';
+import { InventoryView } from './components/InventoryView';
 
 export const App: React.FC = () => {
   const { user, loading } = useAuth();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'billing' | 'customers' | 'returns' | 'categories' | 'settings'>('billing');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'billing' | 'inventory' | 'customers' | 'returns' | 'categories' | 'settings'>('billing');
   const [ratesRefreshKey, setRatesRefreshKey] = useState(0);
 
   if (loading) {
@@ -39,6 +40,7 @@ export const App: React.FC = () => {
         <DashboardView onNavigate={(tab) => setActiveTab(tab as any)} />
       )}
       {activeTab === 'billing' && <BillingView />}
+      {activeTab === 'inventory' && <InventoryView />}
       {activeTab === 'customers' && <CustomersView />}
       {activeTab === 'returns' && <ReturnsView />}
       {activeTab === 'categories' && <CategoriesView />}

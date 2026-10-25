@@ -89,6 +89,15 @@ describe('BillingService', () => {
         findMany: vi.fn(),
         update: vi.fn(),
       },
+      inventoryItem: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      stockMovement: {
+        create: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
+      },
       $transaction: vi.fn(async (cb) => cb(mockPrismaService)),
     };
 
@@ -242,6 +251,109 @@ describe('BillingService', () => {
       expect(result.balanceAmount).toBe(0);
       expect(result.items[0].ratePerTola).toBe(81646.6);
       expect(mockPrismaService.salesInvoice.create).toHaveBeenCalled();
+    });
+
+    it('should calculate Old Gold Trade-In deduction, preserve GST taxable value, and reduce payable monetary amount', async () => {
+      mockPrismaService.customer.findUnique.mockResolvedValue(mockCustomer);
+      mockPrismaService.businessSettings.findUnique.mockResolvedValue(mockSettings);
+      mockPrismaService.salesInvoice.findFirst.mockResolvedValue(null);
+
+      let capturedCreateData: any = null;
+      mockPrismaService.salesInvoice.create.mockImplementation((args: any) => {
+        capturedCreateData = args.data;
+        return Promise.resolve({
+          id: 'inv-oldgold-1',
+          invoiceNumber: args.data.invoiceNumber,
+          invoiceDate: new Date(),
+          customerId: mockCustomer.id,
+          customerName: mockCustomer.name,
+          grossItemsAmount: args.data.grossItemsAmount,
+          oldGoldDeduction: args.data.oldGoldDeduction,
+          totalDiscount: args.data.totalDiscount,
+          taxableAmount: args.data.taxableAmount,
+          gstRate: args.data.gstRate,
+          cgstAmount: args.data.cgstAmount,
+          sgstAmount: args.data.sgstAmount,
+          igstAmount: args.data.igstAmount,
+          totalTaxAmount: args.data.totalTaxAmount,
+          roundOff: args.data.roundOff,
+          netAmount: args.data.netAmount,
+          paidAmount: args.data.paidAmount,
+          balanceAmount: 0,
+          status: 'ACTIVE',
+          createdById: mockStaffUser.id,
+          items: [],
+          payments: [
+            {
+              id: 'pay-1',
+              receiptNumber: 'REC-1',
+              customerId: mockCustomer.id,
+              paymentMode: 'CASH',
+              amount: args.data.paidAmount,
+              createdAt: new Date(),
+            },
+          ],
+          oldGoldExchanges: [
+            {
+              id: 'og-1',
+              invoiceId: 'inv-oldgold-1',
+              description: 'Old 22K Gold Chain',
+              grossWeight: 5.0,
+              dustMeltingDeduction: 0.2,
+              netFineWeight: 4.8,
+              purityPercentage: 91.6,
+              ratePerGram: 6500,
+              totalExchangeValue: 10000,
+            },
+          ],
+          history: [],
+          correctionRequests: [],
+        });
+      });
+
+      const result = await billingService.createBill(
+        {
+          customerId: 'cust-1',
+          items: [
+            {
+              categoryName: 'Gold Ring',
+              description: '22K Gold Ring',
+              metalType: 'GOLD',
+              purity: '22K (916)',
+              grossWeight: 5.0,
+              netWeight: 5.0,
+              metalRatePerGram: 7000,
+              makingCharges: 1000,
+            },
+          ],
+          oldGoldItems: [
+            {
+              description: 'Old 22K Gold Chain',
+              grossWeight: 5.0,
+              dustMeltingDeduction: 0.2,
+              netFineWeight: 4.8,
+              purityPercentage: 91.6,
+              ratePerGram: 6500,
+              totalExchangeValue: 10000,
+            },
+          ],
+          paymentMode: 'CASH',
+        },
+        mockStaffUser,
+      );
+
+      // Gross items = 5.0g * 7000 + 1000 = 36000
+      // Taxable = 36000
+      // GST (3%) = 1080
+      // Net Amount = 37080
+      // Old Gold Deduction = 10000
+      // Monetary payable = 37080 - 10000 = 27080
+      expect(capturedCreateData.taxableAmount).toBe(36000);
+      expect(capturedCreateData.netAmount).toBe(37080);
+      expect(capturedCreateData.oldGoldDeduction).toBe(10000);
+      expect(capturedCreateData.paidAmount).toBe(27080);
+      expect(result.oldGoldDeduction).toBe(10000);
+      expect(result.oldGoldExchanges?.length).toBe(1);
     });
 
     it('should dynamically read configured GST rate from settings (e.g. 5.0%) and snapshot into bill', async () => {
@@ -753,6 +865,321 @@ describe('BillingService', () => {
       expect(capturedData.goldRate18k).toBe(5950);
       expect(capturedData.goldRate14k).toBe(4600);
       expect(capturedData.silverRate).toBe(92);
+    });
+  });
+
+  describe('Inventory Tagged Stock Reversals & Invalidation (D2 Regression)', () => {
+    it('restores tagged inventory item to IN_STOCK with SALE_VOID_INWARD upon bill invalidation', async () => {
+      const invoiceId = 'inv-with-tag';
+      mockPrismaService.salesInvoice.findUnique.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'ACTIVE',
+        customerId: 'cust-1',
+        netAmount: 50000,
+        items: [
+          {
+            id: 'item-1',
+            inventoryItemId: 'inv-item-1',
+            totalItemAmount: 50000,
+          },
+        ],
+        payments: [],
+        history: [],
+      });
+
+      mockPrismaService.inventoryItem.findUnique.mockResolvedValue({
+        id: 'inv-item-1',
+        itemCode: 'TAG-2026-00001',
+        status: 'SOLD',
+        soldInvoiceId: invoiceId,
+        grossWeight: 10,
+        netWeight: 9.5,
+        totalPurchaseCost: 40000,
+      });
+
+      mockPrismaService.salesInvoice.update.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'INVALID',
+        items: [],
+        payments: [],
+        history: [],
+      });
+
+      await billingService.invalidateBill(invoiceId, 'Customer cancelled order', mockAdminUser);
+
+      // Verify item updated to IN_STOCK
+      expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+        where: { id: 'inv-item-1' },
+        data: {
+          status: 'IN_STOCK',
+          soldAt: null,
+          soldInvoiceId: null,
+          soldInvoiceItemId: null,
+        },
+      });
+
+      // Verify SALE_VOID_INWARD movement recorded
+      expect(mockPrismaService.stockMovement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            movementType: 'SALE_VOID_INWARD',
+            inventoryItemId: 'inv-item-1',
+            quantityChange: 1,
+            grossWeightChange: 10,
+            netWeightChange: 9.5,
+            referenceType: 'SALES_INVOICE',
+            referenceId: invoiceId,
+          }),
+        }),
+      );
+    });
+
+    it('does not restore inventory item if item is not currently SOLD to this bill (safety guard)', async () => {
+      const invoiceId = 'inv-with-tag';
+      mockPrismaService.salesInvoice.findUnique.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'ACTIVE',
+        customerId: 'cust-1',
+        netAmount: 50000,
+        items: [
+          {
+            id: 'item-1',
+            inventoryItemId: 'inv-item-already-returned',
+            totalItemAmount: 50000,
+          },
+        ],
+        payments: [],
+        history: [],
+      });
+
+      mockPrismaService.inventoryItem.findUnique.mockResolvedValue({
+        id: 'inv-item-already-returned',
+        itemCode: 'TAG-2026-00001',
+        status: 'RETURNED', // Not SOLD to this bill
+        soldInvoiceId: null,
+      });
+
+      mockPrismaService.salesInvoice.update.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'INVALID',
+        items: [],
+        payments: [],
+        history: [],
+      });
+
+      await billingService.invalidateBill(invoiceId, 'Order cancelled', mockAdminUser);
+
+      // Inventory item should NOT be touched
+      expect(mockPrismaService.inventoryItem.update).not.toHaveBeenCalled();
+      expect(mockPrismaService.stockMovement.create).not.toHaveBeenCalled();
+    });
+
+    it('re-deducts IN_STOCK item back to SOLD with SALE_OUTWARD upon bill restoration', async () => {
+      const invoiceId = 'inv-to-restore';
+      mockPrismaService.salesInvoice.findUnique.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'INVALID',
+        customerId: 'cust-1',
+        items: [
+          {
+            id: 'item-1',
+            inventoryItemId: 'inv-item-1',
+          },
+        ],
+        payments: [],
+        history: [],
+      });
+
+      mockPrismaService.inventoryItem.findUnique.mockResolvedValue({
+        id: 'inv-item-1',
+        itemCode: 'TAG-2026-00001',
+        status: 'IN_STOCK',
+        grossWeight: 10,
+        netWeight: 9.5,
+        totalPurchaseCost: 40000,
+      });
+
+      mockPrismaService.salesInvoice.update.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'ACTIVE',
+        items: [],
+        payments: [],
+        history: [],
+      });
+
+      await billingService.restoreBill(invoiceId, 'Restoring valid bill', mockAdminUser);
+
+      expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+        where: { id: 'inv-item-1' },
+        data: expect.objectContaining({
+          status: 'SOLD',
+          soldInvoiceId: invoiceId,
+          soldInvoiceItemId: 'item-1',
+        }),
+      });
+
+      expect(mockPrismaService.stockMovement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            movementType: 'SALE_OUTWARD',
+            inventoryItemId: 'inv-item-1',
+            quantityChange: -1,
+            referenceType: 'SALES_INVOICE',
+            referenceId: invoiceId,
+          }),
+        }),
+      );
+    });
+
+    it('rejects bill restoration if tagged inventory item is no longer IN_STOCK', async () => {
+      const invoiceId = 'inv-to-restore';
+      mockPrismaService.salesInvoice.findUnique.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'INVALID',
+        customerId: 'cust-1',
+        items: [
+          {
+            id: 'item-1',
+            inventoryItemId: 'inv-item-1',
+          },
+        ],
+        payments: [],
+        history: [],
+      });
+
+      mockPrismaService.inventoryItem.findUnique.mockResolvedValue({
+        id: 'inv-item-1',
+        itemCode: 'TAG-2026-00001',
+        status: 'SOLD', // Already sold to someone else!
+      });
+
+      await expect(
+        billingService.restoreBill(invoiceId, 'Restoring', mockAdminUser),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('releases old item and marks new item sold when editing a bill with replaced inventory item', async () => {
+      const invoiceId = 'inv-edit';
+      mockPrismaService.salesInvoice.findUnique.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'ACTIVE',
+        customerId: 'cust-1',
+        customerName: 'Ramesh Patel',
+        customerPhone: '9876543210',
+        editCount: 0,
+        createdAt: new Date(),
+        createdBy: { id: mockStaffUser.id, role: UserRole.STAFF },
+        items: [
+          {
+            id: 'old-item-1',
+            inventoryItemId: 'old-inv-item',
+          },
+        ],
+        payments: [],
+        history: [],
+      });
+
+      mockPrismaService.businessSettings.findUnique.mockResolvedValue(mockSettings);
+
+      // Old item in DB
+      mockPrismaService.inventoryItem.findUnique.mockImplementation(({ where }: any) => {
+        if (where.id === 'old-inv-item') {
+          return Promise.resolve({
+            id: 'old-inv-item',
+            itemCode: 'TAG-OLD',
+            status: 'SOLD',
+            soldInvoiceId: invoiceId,
+            grossWeight: 10,
+            netWeight: 9.5,
+            totalPurchaseCost: 40000,
+          });
+        }
+        if (where.id === 'new-inv-item') {
+          return Promise.resolve({
+            id: 'new-inv-item',
+            itemCode: 'TAG-NEW',
+            status: 'IN_STOCK',
+            grossWeight: 12,
+            netWeight: 11,
+            totalPurchaseCost: 50000,
+          });
+        }
+        return Promise.resolve(null);
+      });
+
+      mockPrismaService.salesInvoice.update.mockResolvedValue({
+        id: invoiceId,
+        invoiceNumber: '22102026000001',
+        status: 'ACTIVE',
+        items: [{ id: 'new-line-item-1', inventoryItemId: 'new-inv-item' }],
+        payments: [],
+        history: [],
+      });
+
+      await billingService.updateBill(
+        invoiceId,
+        {
+          items: [
+            {
+              inventoryItemId: 'new-inv-item',
+              categoryName: 'Gold Ring',
+              description: 'New 22K Ring',
+              metalType: 'GOLD',
+              purity: '22K (916)',
+              netWeight: 11,
+              metalRatePerGram: 7250,
+            },
+          ],
+          paymentMode: 'CASH',
+        },
+        mockAdminUser,
+      );
+
+      // Verify old item was restored to IN_STOCK with SALE_VOID_INWARD
+      expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+        where: { id: 'old-inv-item' },
+        data: {
+          status: 'IN_STOCK',
+          soldAt: null,
+          soldInvoiceId: null,
+          soldInvoiceItemId: null,
+        },
+      });
+
+      // Verify new item was marked SOLD with SALE_OUTWARD
+      expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+        where: { id: 'new-inv-item' },
+        data: expect.objectContaining({
+          status: 'SOLD',
+          soldInvoiceId: invoiceId,
+        }),
+      });
+
+      expect(mockPrismaService.stockMovement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            movementType: 'SALE_VOID_INWARD',
+            inventoryItemId: 'old-inv-item',
+          }),
+        }),
+      );
+
+      expect(mockPrismaService.stockMovement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            movementType: 'SALE_OUTWARD',
+            inventoryItemId: 'new-inv-item',
+          }),
+        }),
+      );
     });
   });
 });
