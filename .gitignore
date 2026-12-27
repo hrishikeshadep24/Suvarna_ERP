@@ -1,18 +1,44 @@
+# Dependencies
 node_modules/
+
+# Environment variables
 .env
 .env.*
 !.env.example
 
+# Build & TypeScript cache outputs
 dist/
 build/
 coverage/
+*.tsbuildinfo
+.vite/
 
+# Logs & temporary files
 *.log
+*.tmp
+*.swp
 
+# Local SQLite databases
 dev.db
 *.db
 *.db-journal
 
+# Python virtual environments & bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Generated Office exports
+*.docx
+
+# IDE & OS artifacts
 .vscode/
+.idea/
 .DS_Store
+Thumbs.db
+
+# Database backups
 backups/
+

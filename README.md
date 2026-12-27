@@ -1,657 +1,471 @@
-# SUVARNA ERP — Jewellery Retail Enterprise Resource Planning System
+# SUVARNA ERP — Jewellery Business Management System
 
-[![Build & Typecheck](https://img.shields.io/badge/Frontend%20Build-Passing-emerald)](apps/frontend)
-[![Backend Tests](https://img.shields.io/badge/Backend%20Tests-301%20Passed%20%2F%2032%20Suites-emerald)](apps/backend)
-[![Node Version](https://img.shields.io/badge/Node.js-%3E%3D20.x-blue)](package.json)
-[![Database](https://img.shields.io/badge/PostgreSQL-16-blue)](docker-compose.yml)
+[![Build & Typecheck](https://img.shields.io/badge/Workspace%20Build-Passing-emerald)](package.json)
+[![Unit & Mocked Tests](https://img.shields.io/badge/Offline%20Tests-224%20Passed%20%2F%2026%20Suites-emerald)](apps/backend/src)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.x-blue)](package.json)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)](docker-compose.yml)
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Monolith-orange)](apps/backend/src)
-[![License](https://img.shields.io/badge/License-Not%20Specified-lightgrey)](#license)
 
-**SUVARNA ERP** is an enterprise-grade retail and inventory management system designed specifically for independent and small-to-medium retail jewellers across India. It addresses the unique operational, statutory, and accounting challenges of the jewellery trade: daily precious metal price fluctuations, purity karats, stone charges, making charges, old-gold trade-in settlements, Hallmarking/HSN 7113 compliance, 3% GST computation, and specific-identification ornament tracking.
-
-Developed as a full-stack, modular monolith monorepo, SUVARNA balances operational simplicity at the billing counter with rigorous double-entry customer ledgers, specific-cost inventory tracking, and managerial business intelligence.
+**SUVARNA ERP** is a full-stack jewellery business ERP system developed as a Web Technology project for small and medium-sized Indian jewellery retail businesses (such as Sonai Jewellers). Built as a TypeScript modular monolith monorepo (`apps/backend`, `apps/frontend`, `packages/shared`), it combines counter billing, old-gold exchange handling, configurable GST calculations, customer khata ledgers, specific-identification inventory tracking, returns/refunds, profitability reporting, and customer retention workflows.
 
 ---
 
-## 📑 Table of Contents
+## Table of Contents
 
-- [Problem Statement & Purpose](#-problem-statement--purpose)
-- [Key Features & Capabilities](#-key-features--capabilities)
-- [Application Screenshots & Interface](#-application-screenshots--interface)
+- [Project Overview](#-project-overview)
+- [Problem Statement](#-problem-statement)
+- [Objectives](#-objectives)
+- [Features and Modules (Implemented vs. Incomplete)](#-features-and-modules-implemented-vs-incomplete)
 - [Technology Stack](#-technology-stack)
 - [System Architecture](#-system-architecture)
-- [Project Directory Structure](#-project-directory-structure)
-- [Prerequisites](#-prerequisites)
-- [Installation & Local Development](#-installation--local-development)
+- [Project Structure](#-project-structure)
+- [Installation Instructions](#-installation-instructions)
 - [Environment Configuration](#-environment-configuration)
-- [Application Modules & Domain Workflows](#-application-modules--domain-workflows)
-- [Database Schema & Data Models](#-database-schema--data-models)
-- [Testing & Quality Assurance](#-testing--quality-assurance)
-- [Docker & Production Deployment](#-docker--production-deployment)
+- [Database Setup & Sample Data](#-database-setup--sample-data)
+- [How to Run the Project](#-how-to-run-the-project)
+- [Demo Walkthrough](#-demo-walkthrough)
+- [Testing & Quality Checks](#-testing--quality-checks)
 - [Backup & Disaster Recovery](#-backup--disaster-recovery)
-- [Security Architecture & Hardening](#-security-architecture--hardening)
-- [Current Scope & Future Enhancements](#-current-scope--future-enhancements)
-- [Contributing](#-contributing)
+- [Docker & Production Deployment](#-docker--production-deployment)
+- [Team & Credits](#-team--credits)
 - [License](#-license)
-- [Project Credits](#-project-credits)
 
 ---
 
-## 🎯 Problem Statement & Purpose
+## Project Overview
 
-Traditional generic retail ERPs fail in jewellery stores because precious metal retail operates on completely different commercial axioms:
+Jewellery retail differs significantly from standard retail or FMCG stores: item values depend on daily fluctuating metal rates (24K, 22K, 20K, 18K, 14K gold and silver), purity karats, gross vs. stone vs. net weights, per-gram or fixed making charges, old-gold trade-in settlements, and statutory GST rules under HSN `7113`.
 
-1. **Dual Settlement Economics**: Customers frequently exchange unrefined old gold ornaments to partially or fully offset new purchases. Under Indian GST law, GST must be computed on the gross supply value of the new ornament, while old gold is a separate purchase/trade-in credit.
-2. **Volatile Intraday Metal Pricing**: Sales calculations depend on fluctuating daily market rates for 24K, 22K, 18K, 14K gold and silver per gram.
-3. **Complex Ornament Pricing Anatomy**: An item's final price is not a flat markup; it is dynamically composed of `(Net Weight × Metal Rate) + Making Charges (per gram or fixed) + Stone/Diamond Value - Discounts + 3% GST`.
-4. **Specific Identification Costing**: High-value jewellery pieces cannot be tracked via generic FIFO or weighted-average methods; each tagged ornament carries its exact purchase metal rate, making cost, and stone cost.
-5. **Customer Relationship Cycles**: Jewellery purchases occur on festival and family milestone cycles (weddings, anniversaries, Dhanteras, Akshaya Tritiya). Identifying lapsed customers and tracking credit ledger balances is critical to cash flow.
-
-SUVARNA ERP delivers a streamlined, single-screen counter billing workflow paired with an enterprise backend that enforces strict financial invariants and eliminates stock discrepancies.
+SUVARNA ERP supports both **bill-centric counter sales** (fast billing without forcing pre-tagged SKUs on every ornament) and **specific-identification tagged inventory** (`TAG-YYYY-NNNNN`) backed by PostgreSQL 16 and Prisma ORM.
 
 ---
 
-## ✨ Key Features & Capabilities
+## Problem Statement
 
-### ✅ Implemented & Fully Verified
+Generic retail POS and accounting software often break down in Indian jewellery stores because of:
 
-- **Indian Statutory Jewellery Billing**:
-  - Itemized calculation: Gross weight, stone weight/carat, net weight, metal rate per gram, stone charges, wastage, and making charges (`PER_GRAM` or `FIXED`).
-  - Automatic 3% GST computation split into 1.5% CGST + 1.5% SGST (or 3% IGST for interstate supplies) under HSN Code 7113.
-  - Multi-version invoice editing with immutable change-audit snapshots (`SalesInvoiceHistory`).
-  - Strict invoice cancellation/invalidation workflow requiring audit reasons.
-- **Old Gold Trade-In Integration**:
-  - Capture old gold description, gross weight, melting/dust deduction, net fine weight, purity percentage, and valuation rate.
-  - Indian GST compliance: Old gold deduction is applied to the monetary payable settlement without eroding the statutory GST tax base.
-  - Automatic dual ledger posting: Debit `SALE` for the invoice total; Credit `PAYMENT` referencing the trade-in allowance.
-- **Dual Layout Invoice Printing**:
-  - **A4 Statutory Tax Invoice**: Standard layout with store GSTIN, PAN, bank IFSC details, customer identifiers, itemized purity/weight breakup, making charge summary, old gold particulars, Indian currency in words, and terms.
-  - **80mm POS Thermal Slip**: Compact receipt format optimized for thermal receipt printers.
-  - High-contrast print CSS isolation via `@media print`.
-- **Customer Directory & Running Ledgers**:
-  - Detailed profiles with PAN and Aadhaar tracking for high-value transactions (> ₹2,00,000 PMLA compliance).
-  - Chronological customer statement ledger with explicit `DEBIT` / `CREDIT` entries and running balances.
-  - Payment collection entry across Cash, Card, UPI, Bank Transfer, and Cheque.
-- **Inventory & Tagged Ornament Tracking**:
-  - Item-level barcode/tag generation (e.g. `TAG-2026-0001`) with Specific Identification Costing.
-  - Real-time stock status tracking (`IN_STOCK`, `SOLD`, `RETURNED`, `DAMAGED`, `MELTED`).
-  - Stock movements audit ledger capturing every physical inward, outward, return, exchange, or manual adjustment with weight delta.
-- **Returns, Refunds & Customer Credits**:
-  - Itemized return memo generation linked to original invoices with physical condition assessment (`INTACT`, `DAMAGED`, `ALTERED`, `SCRAP`).
-  - Mutually exclusive settlement pathways: Immediate cash/UPI/card refund or store credit posting to the customer ledger.
-- **Operating Expenses & Cost of Goods Sold (COGS)**:
-  - Specific identification COGS calculated when tagged ornaments are sold.
-  - Store operational expense tracking across categories (Rent, Salaries, Electricity, Maintenance, Security).
-  - Accurate Gross Margin and Net Operating Profit determination.
-- **Business Intelligence & Customer Retention**:
-  - Date-preset analytics (Today, Yesterday, Last 7 Days, This Month, Custom Range).
-  - Category and metal revenue distributions.
-  - Customer retention metrics: average repeat interval, lapsed customer identification, and customer follow-up recording.
-- **Safe CSV Data Exports**:
-  - RFC 4180 compliant CSV generation for Sales Register, Customer Ledger Statements, and Inventory Valuations.
-  - Built-in protection against **CWE-1236 CSV Formula Injection** by neutralizing trigger characters (`=`, `+`, `-`, `@`, `\t`, `\r`).
-- **Security & Authentication**:
-  - Cryptographic session authentication using HMAC-SHA-256 tokens with expiration timestamps.
-  - Constant-time signature comparison using `crypto.timingSafeEqual` against timing side-channel attacks.
-  - Role-Based Access Control (`ADMIN` vs `STAFF`) with staff read-only restrictions on shop settings.
-- **Automated Backup & Disaster Recovery**:
-  - Native PowerShell (`.ps1`) and Bash (`.sh`) backup scripts with container detection, non-zero exit checks, and 14-day retention rotation.
+1. **Dynamic Metal Pricing**: Jewellery prices fluctuate with daily bullion rates for multiple gold karats and silver rather than static SKU prices.
+2. **Composite Pricing & Statutory GST**: Final item values combine `(Net Weight × Rate/g) + Making Charges + Stone Charges - Discount`, with GST (default 3%, configurable) split into CGST + SGST (intrastate) or IGST (interstate).
+3. **Old-Gold Trade-In Settlements**: Customers frequently exchange old ornaments while buying new jewellery; the old-gold value must reduce the net monetary payable without distorting the taxable supply base.
+4. **Customer Credit (Khata) & Ledger Integrity**: Stores need chronological, auditable debit/credit customer ledgers across sales, payments, returns, refunds, and manual admin adjustments.
+5. **Profitability & Retention Visibility**: Owners need item-level acquisition COGS (metal, making, stone cost), operating expense deduction, and visibility into lapsed repeat customers.
 
 ---
 
-## 📸 Application Screenshots & Interface
+## Objectives
 
-> *Screenshots can be placed in `docs/screenshots/` and referenced here to showcase the system UI in portfolio views.*
-
-| View / Workflow | Description | Placeholder / Asset |
-|---|---|:---:|
-| **Business Overview Dashboard** | Real-time sales velocity, KPI metrics, live precious metal tickers, and sales trends | `docs/screenshots/dashboard.png` |
-| **Sales & Counter Billing** | Customer autocomplete, line items, making charges, and Old Gold Trade-In deduction | `docs/screenshots/billing.png` |
-| **Statutory A4 Tax Invoice** | Print layout with HSN 7113, 3% GST split, Old Gold credit, and amount in Indian words | `docs/screenshots/invoice_a4.png` |
-| **Inventory & Operations** | Tagged item grid, Specific Identification Costing, inwarding, and supplier management | `docs/screenshots/inventory.png` |
-| **Customer Ledger (Khata)** | Running customer account balance with chronological debit/credit statement export | `docs/screenshots/ledger.png` |
-| **Jewellery Returns & Refunds** | Item condition grading (Intact/Scrap), store credit, and cash/UPI refund settlements | `docs/screenshots/returns.png` |
+- Deliver a responsive single-screen counter billing workflow supporting live metal rates, stone deductions, making charges, discounts, old-gold trade-in items, and A4 / 80mm print layouts.
+- Maintain accurate financial and weight precision using PostgreSQL `DECIMAL(12, 2)` and `DECIMAL(12, 3)` types rather than JavaScript floating-point math.
+- Enforce append-only double-entry customer ledger semantics (`SALE`, `PAYMENT`, `RETURN`, `REFUND`, `CUSTOMER_CREDIT`, `ADJUSTMENT`, `OPENING_BALANCE`) and invoice version snapshots (`SalesInvoiceHistory`).
+- Track tagged ornament inventory using Specific Identification Costing (`StockMovement` audit trail) alongside operating expenses for Gross Margin and Net Operating Result calculations.
+- Provide sales analytics, category performance, retention CRM follow-ups, and CWE-1236-safe CSV exports guarded by HMAC-SHA-256 cookie authentication and role-based access control (`ADMIN` / `STAFF`).
 
 ---
 
-### Frontend Application
+## Features and Modules (Implemented vs. Incomplete)
+
+### Implemented Modules & Capabilities
+
+- **Authentication & User Administration (`AuthModule`, `UsersModule`)**
+  - Password hashing with `bcryptjs` and HMAC-SHA-256 signed `session_id` HTTP-only cookies verified via `crypto.timingSafeEqual`.
+  - Role-Based Access Control (`ADMIN` and `STAFF`) via `AuthGuard` and `RolesGuard`.
+  - Admin user creation and account active/inactive toggling.
+- **Shop Settings & Metal Rates (`SettingsModule`, `SettingsView.tsx`)**
+  - Configurable shop branding, GSTIN, PAN, bank details, invoice prefix, terms & conditions, and `defaultGstRate` (defaults to `3.00%`).
+  - Daily rates for Gold 24K, 22K, 20K, 18K, 14K, and Silver with date-indexed `DailyMetalRate` history and a live `MetalRateTicker` in the top bar.
+- **Jewellery Category Master (`CategoriesModule`, `CategoriesView.tsx`)**
+  - Category creation, editing, active/inactive toggle, metal type, default purity, HSN code, per-category GST rate, and discount rate.
+- **Sales & Counter Billing (`BillingModule`, `BillingView.tsx`)**
+  - Itemized calculation of gross weight, stone weight/carat, net weight, rate per gram / tola (`11.6638g`), making charges, stone charges, category or overall discounts, and CGST/SGST/IGST split.
+  - Old-gold exchange entries (`OldGoldExchangeItem`) subtracted from net payable while keeping GST calculated on taxable supply value.
+  - Multi-version invoice editing with immutable `SalesInvoiceHistory` snapshots, staff correction requests (`BillCorrectionRequest`), and admin bill invalidation/restoration.
+  - Dual `@media print` layouts: A4 Statutory Tax Invoice (with Indian rupee words via `numberToIndianWords`) and 80mm POS thermal slip.
+- **Customer Directory & Running Ledger (`CustomersModule`, `LedgerModule`, `CustomersView.tsx`, `CustomerLedgerModal.tsx`)**
+  - Paginated customer search, KYC fields (PAN, GSTIN), `DEBIT`/`CREDIT` opening balances, and hard-delete protection for customers with transactions.
+  - Account statements, balance recalculation/reconciliation, admin ledger adjustments, and CSV statement export.
+- **Returns, Refunds & Store Credit (`ReturnsModule`, `RefundsModule`, `ReturnsView.tsx`)**
+  - Return memos (`RET-YYYY-NNNN`) tied to active invoices with remaining-returnable validation and physical item condition grading (`INTACT`, `DAMAGED`, `ALTERED`, `SCRAP`).
+  - Mutually exclusive settlement paths: Cash/Card/UPI monetary refund (`REF-YYYY-NNNN`) or customer store credit (`CREDITED`).
+- **Inventory, Suppliers & Operating Expenses (`InventoryModule`, `ExpensesModule`, `InventoryView.tsx`)**
+  - Supplier master creation/listing (`SUP-YYYY-NNNN`), tagged/bulk ornament inwarding (`TAG-YYYY-NNNNN`) with Specific Identification Costing (`metalCostPerGram`, `makingChargeCost`, `stoneCost`, `totalPurchaseCost`), stock adjustments, `StockMovement` history, aging count, and CSV valuation export.
+  - Store operating expense recording (`EXP-YYYY-NNNN`) across `RENT`, `SALARIES`, `ELECTRICITY`, `MAINTENANCE`, `MARKETING`, `SECURITY`, `PACKAGING`, and `MISC`.
+- **Business Analytics, Profitability & Retention CRM (`AnalyticsModule`, `ProfitabilityModule`, `RetentionModule`, `DashboardView.tsx`)**
+  - Date-filtered sales KPIs, category & metal/purity breakdowns, declining category flags, daily/monthly revenue trends, payment method totals, monthly performance (MoM growth, average bill value, new vs. repeat customers), and Business Action Centre insights/targets.
+  - Specific-identification COGS, gross margin, tracked vs. untracked revenue split, operating expense deduction, and net margin trends.
+  - Lapsed-customer detection (configurable inactivity threshold, default 60 days) with historical `lifetimeSalesValue`, `averageOrderValue`, and CRM follow-up outreach logging (`CustomerFollowUp`) + campaign conversion metrics.
+  - RFC 4180 CSV exports for Sales Register, Customer Statements, and Inventory Valuation with CWE-1236 formula injection neutralization (`csv.util.ts`).
+
+### Partially Implemented / Not Implemented Scope
+
+- **Purchase & Supplier Accounting**: Supplier registration and item inwarding with purchase costs are implemented, while full Purchase Orders, Purchase Invoices, and `Supplier.currentBalance` payment settlements are **not implemented**.
+- **Customer Lifetime Value (CLV)**: Historical `lifetimeSalesValue` and `averageOrderValue` are calculated for lapsed customers inside `AnalyticsService.getCustomerRetention`, rather than a full predictive CLV model across all customers.
+- **Walk-In Analysis**: **Not implemented** (`CreateSalesInvoiceSchema` requires a `customerId`; anonymous walk-in footfall tracking is not present).
+- **Demand Forecasting / AI Features**: Historical sales trends and declining-category checks are implemented; machine-learning demand or bullion price forecasting is **not implemented**.
+- **External Integrations**: BIS HUID API verification, live payment gateways, SMS/WhatsApp dispatch, and barcode/weighing-scale hardware integrations are **not implemented**.
+
+---
+
+## Technology Stack
+
+### Frontend (`apps/frontend`)
 | Technology | Version | Purpose |
 |---|---|---|
-| **React** | 18.3.1 | Core UI library for component-driven interfaces |
-| **TypeScript** | 5.4.5 | Type safety, DTO synchronization, interface integrity |
-| **Vite** | 5.2.11 | High-performance build tool and dev server |
-| **Tailwind CSS** | 3.4.3 | Utility-first responsive styling and dark navy theme |
-| **Lucide React** | 0.378.0 | Consistent iconography |
-| **Axios** | 1.6.8 | Promise-based HTTP client with credential interceptors |
+| React | `^18.3.1` | Component UI library |
+| TypeScript | `^5.4.5` | Static type checking and shared DTO consumption |
+| Vite | `^5.2.11` | Dev server (proxy `/api` -> `:3000`) and production bundler |
+| Tailwind CSS | `^3.4.3` | Responsive styling and `@media print` layouts |
+| Lucide React | `^0.378.0` | UI icons |
+| Axios | `^1.6.8` | HTTP client configured with `withCredentials: true` |
 
-### Backend Service
+### Backend (`apps/backend`)
 | Technology | Version | Purpose |
 |---|---|---|
-| **NestJS** | 10.3.8 | Enterprise progressive Node.js framework (Modular Architecture) |
-| **Prisma ORM** | 5.14.0 | Next-generation database ORM and type-safe query builder |
-| **PostgreSQL** | 16-alpine | ACID-compliant relational database |
-| **bcryptjs** | 2.4.3 | Password hashing for staff and administrator accounts |
-| **Zod** | 3.23.8 | Runtime schema validation across boundary DTOs |
-| **Cookie-Parser**| 1.4.6 | HTTP-only session cookie management |
+| NestJS | `^10.3.8` | Modular REST API framework (`@nestjs/common`, `@nestjs/core`, `@nestjs/config`, `@nestjs/platform-express`) |
+| Prisma ORM | `^5.14.0` | Type-safe database client (`@prisma/client`) and PostgreSQL migrations |
+| PostgreSQL | `16-alpine` | Relational ACID database |
+| Zod | `^3.23.8` | Request schema validation |
+| bcryptjs | `^2.4.3` | Password hashing |
+| cookie-parser | `^1.4.6` | HTTP cookie parsing |
+| Vitest & Supertest | `^1.6.0` / `^7.0.0` | Unit, mocked E2E, and integration testing |
 
-### Shared Package & Tooling
-| Technology | Version | Purpose |
+### Shared Package & Documentation Tooling
+| Package / Tool | Version | Purpose |
 |---|---|---|
-| **@jewellery-erp/shared**| 1.0.0 | Internal workspace package sharing DTOs and Zod schemas |
-| **Vitest** | 1.6.0 | Unit, integration, and E2E testing framework |
-| **Supertest** | 7.0.0 | HTTP assertions for NestJS controller/E2E testing |
-| **Docker & Compose** | Compose v2 | Containerized local database and multi-stage production images |
-| **Nginx** | 1.25-alpine | Reverse proxy, static SPA delivery, and API gateway |
+| `@jewellery-erp/shared` | `1.0.0` | Shared Zod schemas, DTOs, enums, and `numberToIndianWords` |
+| `concurrently` | `^8.2.2` | Parallel backend/frontend dev execution |
+| Docker & Nginx | Compose / `nginx:alpine` | Local PostgreSQL container and multi-stage production deployment |
+| `python-docx` (optional) | `>=1.2.0` | Used only by `scripts/generate_docs.py` (`scripts/requirements.txt`) |
 
 ---
 
-## 🏛 System Architecture
+## System Architecture
 
-SUVARNA ERP is structured as a **Modular Monolith** organized within npm workspaces. The architecture enforces separation of concerns across presentation, business logic, data persistence, and shared validation schemas.
-
-### Architecture Diagram
+SUVARNA ERP is structured as a **Modular Monolith** using npm workspaces.
 
 ```mermaid
 flowchart TD
-    subgraph ClientLayer ["Client Layer (Browser)"]
+    subgraph Client ["Client Layer (Browser)"]
         UI["React 18 SPA (Vite)"]
-        PrintView["Print Engine (A4 & 80mm)"]
-        CSVExport["CSV Export Trigger"]
+        Print["Print Layouts (A4 Tax Invoice & 80mm Slip)"]
     end
 
-    subgraph GatewayLayer ["Reverse Proxy & Gateway"]
-        Nginx["Nginx Alpine (Port 80)"]
+    subgraph Proxy ["Gateway / Dev Proxy"]
+        Nginx["Nginx Reverse Proxy (Prod) / Vite Proxy (Dev)"]
     end
 
-    subgraph BackendLayer ["Backend Application (NestJS :3000)"]
-        AuthModule["Auth & Session Guard (HMAC-SHA-256)"]
-        BillingModule["Billing & GST Calculator"]
-        LedgerModule["Customer Ledger Module"]
-        InventoryModule["Inventory & Tagging Module"]
-        ReturnsModule["Returns & Refunds Module"]
-        AnalyticsModule["Analytics & BI Module"]
-        ExpensesModule["Expense & Profitability Module"]
-        RetentionModule["Customer Retention & CRM"]
+    subgraph Backend ["NestJS Backend (:3000)"]
+        Guards["AuthGuard (HMAC-SHA-256) & RolesGuard"]
+        Modules["14 Domain Modules: Auth, Users, Settings, Categories, Customers, Billing, Ledger, Returns, Refunds, Inventory, Expenses, Profitability, Analytics, Retention"]
     end
 
-    subgraph SharedLayer ["Shared Workspace (@jewellery-erp/shared)"]
-        Schemas["Zod Validation Schemas"]
-        DTOs["TypeScript DTO Interfaces"]
-        Helpers["Number to Indian Words Helper"]
+    subgraph Shared ["@jewellery-erp/shared"]
+        Zod["Zod Schemas, DTOs & Indian Number Words"]
     end
 
-    subgraph DataLayer ["Data & Storage Layer"]
-        Prisma["Prisma ORM Client"]
-        Postgres[("PostgreSQL 16 Engine")]
-        Backups["Automated Backups (.sql.gz)"]
+    subgraph Data ["Database & Backups"]
+        Prisma["Prisma Client (23 Models)"]
+        Postgres[("PostgreSQL 16")]
     end
 
-    UI -->|"HTTP Requests"| Nginx
-    Nginx -->|"/api/v1/*"| BackendLayer
-    Nginx -->|"Static Assets"| UI
-
-    UI -.->|"Imports Types & Schemas"| SharedLayer
-    BackendLayer -.->|"Imports Types & Schemas"| SharedLayer
-
-    AuthModule --> BillingModule & LedgerModule & InventoryModule & AnalyticsModule
-    BillingModule --> Prisma
-    LedgerModule --> Prisma
-    InventoryModule --> Prisma
-    ReturnsModule --> Prisma
-    AnalyticsModule --> Prisma
-    ExpensesModule --> Prisma
-    RetentionModule --> Prisma
-
+    UI --> Nginx
+    Print --> UI
+    Nginx -->|"/api/v1/*"| Guards
+    Guards --> Modules
+    UI -.-> Shared
+    Modules -.-> Shared
+    Modules --> Prisma
     Prisma --> Postgres
-    Postgres -->|"Nightly pg_dump"| Backups
 ```
 
-### Data & Request Flow
-1. **Client Request**: The React SPA issues API calls via Axios with `credentials: 'include'`.
-2. **Session Verification**: The NestJS `AuthGuard` extracts the `suvarna_session` cookie, verifies the HMAC-SHA-256 signature using `crypto.timingSafeEqual`, checks expiration, and attaches the authenticated user profile.
-3. **Input Validation**: Controllers validate payload shapes against shared Zod schemas from `@jewellery-erp/shared`.
-4. **Transaction Atomicity**: Services execute business operations within `prisma.$transaction` blocks to ensure mutual consistency (e.g. creating a sales invoice, decrementing stock items, generating a payment receipt, and appending a customer ledger entry occur atomically).
-5. **Audit Trail**: Any significant update (invoice revision, stock adjustment) records an immutable snapshot or audit log.
+### Request & Transaction Lifecycle
+1. The React SPA sends HTTP requests via Axios (`withCredentials: true`) using the `session_id` HTTP-only cookie.
+2. `AuthGuard` verifies the HMAC-SHA-256 token signature using `crypto.timingSafeEqual`, checks the 7-day expiry, loads the active user from PostgreSQL, and `RolesGuard` enforces `@Roles(...)`.
+3. Controllers validate payloads with `@jewellery-erp/shared` Zod schemas.
+4. Services wrap multi-table updates (e.g., creating a `SalesInvoice`, `PaymentReceipt`, `OldGoldExchangeItem`, `InventoryItem` status change, `StockMovement`, and `CustomerLedgerEntry`) inside `prisma.$transaction` blocks.
 
 ---
 
-## 📂 Project Directory Structure
+## Project Structure
 
 ```text
 Suvarna_ERP/
 ├── apps/
-│   ├── backend/                        # NestJS Application
+│   ├── backend/
 │   │   ├── prisma/
 │   │   │   ├── migrations/             # 9 sequential PostgreSQL migrations
-│   │   │   ├── schema.prisma           # Complete relational schema (23 models)
-│   │   │   └── seed.ts                 # Database seeding script
+│   │   │   ├── schema.prisma           # 23 relational models
+│   │   │   └── seed.ts                 # Default users, settings, and categories seed
 │   │   ├── src/
-│   │   │   ├── common/                 # Guards, security utils, CSV serializers
-│   │   │   ├── modules/
-│   │   │   │   ├── analytics/          # Sales metrics, trend charts, CSV exports
-│   │   │   │   ├── auth/               # Credentials, bcrypt, session signing
-│   │   │   │   ├── billing/            # Invoices, GST calculations, old gold
-│   │   │   │   ├── categories/         # Metal purities and category masters
-│   │   │   │   ├── customers/          # Directory, balances, tax IDs
-│   │   │   │   ├── expenses/           # Operational overhead tracking
-│   │   │   │   ├── inventory/          # Specific item tags, inwarding, stock
-│   │   │   │   ├── ledger/             # Customer statements, debit/credit entries
-│   │   │   │   ├── profitability/      # COGS, gross & net margins
-│   │   │   │   ├── refunds/            # Cash, UPI, and bank refund execution
-│   │   │   │   ├── retention/          # CRM follow-ups, visit cycles
-│   │   │   │   ├── returns/            # Return memos, physical condition audit
-│   │   │   │   └── settings/           # Daily gold/silver rates, shop profile
-│   │   │   ├── app.module.ts           # Root NestJS module wiring
-│   │   │   ├── main.ts                 # Entrypoint, CORS, cookie parser, port
-│   │   │   └── prisma.service.ts       # Database lifecycle management
-│   │   ├── Dockerfile                  # Multi-stage production build (Node 20 Alpine)
-│   │   └── package.json
+│   │   │   ├── common/
+│   │   │   │   ├── decorators/         # @CurrentUser, @Roles
+│   │   │   │   ├── filters/            # AllExceptionsFilter
+│   │   │   │   ├── guards/             # AuthGuard, RolesGuard
+│   │   │   │   ├── security/           # HMAC session signing & security specs
+│   │   │   │   └── utils/              # RFC 4180 / CWE-1236 CSV helper & specs
+│   │   │   ├── modules/                # 14 NestJS modules (analytics, auth, billing,
+│   │   │   │                           # categories, customers, expenses, inventory,
+│   │   │   │                           # ledger, profitability, refunds, retention,
+│   │   │   │                           # returns, settings, users)
+│   │   │   ├── app.module.ts
+│   │   │   ├── main.ts
+│   │   │   ├── prisma.service.ts
+│   │   │   └── phase*.spec.ts          # 10 integration / E2E test suites
+│   │   ├── Dockerfile
+│   │   ├── nest-cli.json
+│   │   ├── package.json
+│   │   └── tsconfig.json
 │   │
-│   └── frontend/                       # React 18 + Vite SPA
-│       ├── public/                     # Static icons and assets
+│   └── frontend/
 │       ├── src/
-│       │   ├── components/             # Views, modal dialogs, navigation
-│       │   │   ├── BillingView.tsx     # Billing counter, invoice printing
-│       │   │   ├── CustomerLedgerModal.tsx # Running ledger statement
-│       │   │   ├── CustomersView.tsx   # Customer management
-│       │   │   ├── DashboardView.tsx   # BI overview, trend charts, export
-│       │   │   ├── InventoryView.tsx   # Inventory grid, stock operations
-│       │   │   ├── Layout.tsx          # App header, metal ticker, footer
-│       │   │   ├── LoginForm.tsx       # Auth login interface
-│       │   │   ├── ReturnsView.tsx     # Returns & settlements
-│       │   │   └── SettingsView.tsx    # Metal rates & shop config
-│       │   ├── context/                # AuthContext provider
-│       │   ├── lib/api.ts              # Axios client instance
-│       │   ├── utils/numberToWords.ts  # Indian numbering currency converter
-│       │   ├── App.tsx                 # Root layout and view switcher
-│       │   ├── index.css               # Tailwind CSS & @media print styles
-│       │   └── main.tsx                # React DOM mount
-│       ├── Dockerfile                  # Production Nginx container
-│       ├── nginx.conf                  # Nginx proxy and routing config
-│       └── package.json
+│       │   ├── components/             # Views & modals (BillingView, DashboardView,
+│       │   │                           # InventoryView, CustomersView, ReturnsView,
+│       │   │                           # CategoriesView, SettingsView, Layout, etc.)
+│       │   ├── context/AuthContext.tsx
+│       │   ├── lib/api.ts
+│       │   ├── utils/numberToWords.ts
+│       │   ├── App.tsx
+│       │   ├── index.css
+│       │   └── main.tsx
+│       ├── Dockerfile
+│       ├── index.html
+│       ├── nginx.conf
+│       ├── package.json
+│       ├── postcss.config.js
+│       ├── tailwind.config.js
+│       ├── tsconfig.json
+│       └── vite.config.ts
 │
 ├── packages/
-│   └── shared/                         # Internal Shared Library
-│       ├── src/
-│       │   └── index.ts                # Shared DTOs, Zod schemas, constants
-│       ├── tsconfig.json
-│       └── package.json
+│   └── shared/
+│       ├── src/index.ts                # Shared Zod schemas, DTOs, numberToIndianWords
+│       ├── package.json
+│       └── tsconfig.json
 │
-├── scripts/                            # Operational Runbooks
-│   ├── backup.ps1                      # Windows PowerShell automated backup
-│   ├── backup.sh                       # Linux Bash automated backup
-│   ├── restore.ps1                     # Windows PowerShell disaster restore
-│   └── restore.sh                      # Linux Bash disaster restore
+├── docs/
+│   └── TECHNICAL_CASE_STUDY.md         # Full technical architecture & case study
 │
-├── .dockerignore                       # Docker build exclusion rules
-├── .env.example                        # Template environment variables
-├── .gitignore                          # Git repository ignore rules
-├── DEPLOYMENT.md                       # Comprehensive production deployment guide
-├── docker-compose.yml                  # Development PostgreSQL container
-├── docker-compose.prod.yml             # Full-stack production compose definition
-├── package.json                        # Monorepo workspaces manifest
-└── README.md                           # Master project documentation
+├── scripts/
+│   ├── doc_sections/                   # Modular sections for generate_docs.py
+│   ├── backup.ps1                      # Windows PostgreSQL backup script
+│   ├── backup.sh                       # Linux/macOS PostgreSQL backup script
+│   ├── generate_docs.py                # Optional Markdown/DOCX generator
+│   ├── requirements.txt                # Python dependency for generate_docs.py
+│   ├── restore.ps1                     # Windows PostgreSQL restore script
+│   └── restore.sh                      # Linux/macOS PostgreSQL restore script
+│
+├── .dockerignore
+├── .env.example
+├── .gitignore
+├── DEPLOYMENT.md
+├── IMPLEMENTATION_PLAN.md              # Historical Phase 1 architectural blueprint
+├── PROJECT_CONTEXT.md                  # Historical Phase 2 handoff notes
+├── docker-compose.prod.yml
+├── docker-compose.yml
+├── package-lock.json
+└── package.json
 ```
 
 ---
 
-## 📋 Prerequisites
+## Installation Instructions
 
-Before setting up SUVARNA ERP locally, ensure your environment meets the following specifications:
+### Prerequisites
+- **Node.js**: `v20.x` or newer
+- **npm**: `v10.x` or newer (npm workspaces)
+- **PostgreSQL 16** (or **Docker Desktop / Docker Engine** to run the included container)
 
-- **Node.js**: `v20.x` or higher (LTS recommended)
-- **npm**: `v10.x` or higher (configured for npm workspaces)
-- **PostgreSQL**: Version `16.x` (or Docker Desktop to run the provided PostgreSQL container)
-- **Docker & Docker Compose**: Docker Engine `v24.x+` (required for containerized setup and backups)
-- **Operating System**: Windows 10/11, Ubuntu 22.04 LTS+, or macOS 13+
+### Steps
+
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/hrishikeshadep24/Suvarna_ERP.git
+   cd Suvarna_ERP
+   ```
+
+2. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+3. **Build the shared workspace package** (required before starting backend/tests):
+   ```bash
+   npm run build --workspace=@jewellery-erp/shared
+   ```
+
+4. **Generate the Prisma client**:
+   ```bash
+   npx prisma generate --schema=apps/backend/prisma/schema.prisma
+   ```
 
 ---
 
-## 🚀 Installation & Local Development
+## Environment Configuration
 
-### 1. Clone the Repository
-```bash
-git clone https://github.com/hrishikeshadep24/Suvarna_ERP.git
-cd Suvarna_ERP
-```
+Copy `.env.example` to `.env` in the repository root (and `apps/backend/.env` if running commands directly inside `apps/backend`):
 
-### 2. Install Workspace Dependencies
-Install dependencies across the entire monorepo from the root directory:
-```bash
-npm install
-```
-
-### 3. Build the Shared Package
-Compile the shared validation and DTO package so both backend and frontend can consume it:
-```bash
-npm run build --workspace=@jewellery-erp/shared
-```
-
-### 4. Configure Environment Variables
-Copy the template configuration file:
 ```bash
 cp .env.example .env
 ```
-*(Review and customize values if your local PostgreSQL credentials differ from the defaults).*
 
-### 5. Start Local PostgreSQL Database
-You can spin up a localized PostgreSQL 16 container using the development Docker Compose:
+Variables defined in [`.env.example`](.env.example):
+
+| Variable | Required | Example / Default | Description |
+|---|:---:|---|---|
+| `PORT` | Optional | `3000` | Backend HTTP port |
+| `NODE_ENV` | Yes | `development` | `development`, `production`, or `test` |
+| `DATABASE_URL` | Yes | `postgresql://postgres:postgrespassword@localhost:5432/jewellery_erp?schema=public` | PostgreSQL connection string |
+| `SESSION_SECRET` | Yes | *Min 32 chars in production* | Secret key for HMAC-SHA-256 cookie signing |
+| `CORS_ORIGIN` | Optional | `http://localhost:5173` | Allowed frontend origin for CORS |
+| `PROD_PORT` | Optional | `8080` | Host port exposed by `docker-compose.prod.yml` |
+
+> [!CAUTION]
+> When `NODE_ENV=production`, `getSessionSecret()` in `apps/backend/src/common/security/session.util.ts` throws an error and aborts startup if `SESSION_SECRET` is missing or shorter than 32 characters. Never commit `.env` files.
+
+---
+
+## Database Setup & Sample Data
+
+### 1. Start PostgreSQL 16
+Using the included development Docker Compose (`docker-compose.yml`, container `jewellery_erp_postgres` on port `5432`):
 ```bash
 npm run db:up
-# Or: docker compose up -d
 ```
 
-### 6. Run Database Migrations & Seed Initial Data
-Execute Prisma migrations to establish the database schema and seed standard jewellery categories and default admin credentials:
+### 2. Apply Prisma Migrations
+Nine sequential migrations in `apps/backend/prisma/migrations/` build all 23 models:
+1. `20260916154225_init_postgres`
+2. `20260916160217_phase2_schema`
+3. `20260918171500_phase3_sales_billing`
+4. `20260918174500_phase3_missing_columns`
+5. `20260919103600_phase3_1_shop_refinement`
+6. `20260925120000_phase4_1_ledger_foundation`
+7. `20260925140000_phase4_3_returns_backend`
+8. `20260925150000_phase4_4_refund_and_credit`
+9. `20261022170000_phase6_inventory_profitability_retention`
+
+Run migrations:
 ```bash
 npm run db:migrate
+```
+
+### 3. Seed Initial Sample Data
+Seed the database using `apps/backend/prisma/seed.ts`:
+```bash
 npm run db:seed
 ```
 
-### 7. Launch Development Servers
-Run both backend and frontend concurrently in development watch mode:
+This creates (via idempotent `upsert`):
+- **Default Users**:
+  - Admin: `admin@jewellery.com` / `admin123` (`role: ADMIN`)
+  - Staff: `staff@jewellery.com` / `staff123` (`role: STAFF`)
+- **Default Shop Settings (`id: 'default'`)**:
+  - Shop Name: `Shree Gold & Silver Jewellers`, City: `Mumbai`, State: `Maharashtra` (`27`), `defaultGstRate: 3.00`, `todayGold22kRate: 7250.00`, `todayGold24kRate: 7850.00`, `todaySilverRate: 92.00`
+- **11 Jewellery Categories**: `Ring`, `Earrings`, `Necklace`, `Chain`, `Bangle`, `Bracelet`, `Pendant`, `Nose Pin`, `Silver Payal / Anklet`, `Silver Coin / Bar`, `Other Jewellery`.
+
+*(Note: `LoginForm.tsx` pre-fills `admin@jewellery.com` / `admin123` for convenient local development; change seeded passwords before production use.)*
+
+---
+
+## How to Run the Project
+
+### Development Mode
+Start both the NestJS backend (`http://localhost:3000`) and Vite React frontend (`http://localhost:5173`):
 ```bash
 npm run dev
 ```
 
-Alternatively, run each workspace in separate terminal windows:
+Or run each workspace separately:
 ```bash
-# Terminal 1: NestJS Backend (http://localhost:3000)
-npm run dev --workspace=backend
+# Terminal 1: Backend
+npm run dev --workspace=apps/backend
 
-# Terminal 2: React Frontend (http://localhost:5173)
-npm run dev --workspace=frontend
+# Terminal 2: Frontend
+npm run dev --workspace=apps/frontend
 ```
 
-### 8. Access the Application
-- Open browser: `http://localhost:5173`
-- Default Administrator Credentials:
-  - **Email**: `admin@jewellery.com`
-  - **Password**: `admin123`
+### Production Build
+Build `@jewellery-erp/shared`, `apps/backend`, and `apps/frontend`:
+```bash
+npm run build
+```
 
 ---
 
-## ⚙️ Environment Configuration
+## Demo Walkthrough
 
-The application reads configuration parameters from root `.env` or container environment variables.
+*No screenshot images are currently committed in this repository; follow this walkthrough locally after running `npm run db:up`, `npm run db:migrate`, `npm run db:seed`, and `npm run dev`:*
 
-| Variable Name | Required | Default Value | Description |
-|---|:---:|---|---|
-| `PORT` | Optional | `3000` | Port for the NestJS backend HTTP server |
-| `NODE_ENV` | Yes | `development` | Environment mode (`development`, `production`, `test`) |
-| `DATABASE_URL` | Yes | *See placeholder* | PostgreSQL connection string with schema parameter |
-| `SESSION_SECRET`| Yes | *Min 32 characters* | Cryptographic secret for signing HMAC-SHA-256 session cookies |
-| `CORS_ORIGIN` | Optional | `http://localhost:5173` | Allowed origin header for frontend API requests |
-| `PROD_PORT` | Optional | `8080` | Host port mapped to Nginx container in `docker-compose.prod.yml` |
-
-```bash
-# Example .env configuration
-PORT=3000
-NODE_ENV=development
-DATABASE_URL="postgresql://postgres:postgrespassword@localhost:5432/jewellery_erp?schema=public"
-SESSION_SECRET="suvarna_development_secret_key_minimum_32_characters_long_2026"
-CORS_ORIGIN="http://localhost:5173"
-```
-
-> [!CAUTION]
-> In `NODE_ENV=production`, the application validates that `SESSION_SECRET` is at least 32 characters long. If an insecure or default secret is detected, startup aborts immediately. Never commit real `.env` files to source control.
+1. Open `http://localhost:5173` and sign in using the seeded Admin account (`admin@jewellery.com` / `admin123`).
+2. **Shop Settings**: Review store details, GST rate, and update daily Gold 24K/22K/18K or Silver rates; verify the top `MetalRateTicker` updates immediately.
+3. **Inventory & Operations**: Add a supplier (`SUP-YYYY-NNNN`), inward a tagged ornament (`TAG-YYYY-NNNNN`) with metal/making/stone acquisition costs, and inspect `StockMovement` logs or export inventory valuation CSV.
+4. **Sales & Billing**: Select or create a customer, add jewellery line items (or select a tagged inventory item), optionally add an Old Gold Exchange valuation, choose payment mode, create the bill, and preview A4 Tax Invoice / 80mm Thermal Slip print views.
+5. **Customers & Ledger**: Open a customer's ledger statement (`DEBIT`/`CREDIT` running balance), test filtering, or export the statement CSV.
+6. **Returns & Refunds**: Initiate a return against an invoice, grade item condition, and settle either via Cash/Card/UPI refund or Store Credit.
+7. **Dashboard**: Inspect date presets, sales summary, category/metal distributions, profitability margins (after recording an operating expense), retention opportunities, and export the Sales Register CSV.
 
 ---
 
-## 📦 Application Modules & Domain Workflows
+## Testing & Quality Checks
 
-```mermaid
-graph LR
-    subgraph CounterOps ["1. Counter Operations"]
-        A["Select/Create Customer"] --> B["Select Category & Daily Rate"]
-        B --> C["Enter Gross/Net Weights & Stones"]
-        C --> D["Calculate Making Charges & 3% GST"]
-        D --> E{"Old Gold Trade-In?"}
-        E -- Yes --> F["Deduct Trade-In Value"]
-        E -- No --> G["Net Monetary Payable"]
-        F --> G
-    end
-
-    subgraph Settlement ["2. Settlement & Ledgers"]
-        G --> H["Record Payment (Cash/UPI/Card)"]
-        H --> I["Post Debit & Credit Ledger Entries"]
-        I --> J["Print A4 or 80mm Invoice"]
-    end
-
-    subgraph Inventory ["3. Inventory Lifecycle"]
-        K["Inward Tagged Item"] --> L["Stock IN_STOCK"]
-        L -->|"Sold via Invoice"| M["Stock SOLD + Record COGS"]
-        M -->|"Customer Return"| N["Stock RETURNED + Condition Audit"]
-    end
-```
-
-### 1. Sales Billing & Pricing Engine
-- **Gross vs Net Weight**: Calculates net fine weight automatically by deducting stone weight from gross weight.
-- **Making Charges**: Supports per-gram rates (`grossWeight × makingRate`) or fixed making fees.
-- **Tax Base Integrity**: Under Indian GST law, making charges and precious metal value form a composite supply subject to 3% GST (1.5% CGST + 1.5% SGST).
-- **Old Gold Deductions**: Evaluates old ornaments (`grossWeight - meltingDeduction = fineWeight × purityRate`). Value is subtracted as a settlement tender, not as a discount on supply value.
-
-### 2. Customer Ledger (Khata) Management
-- **Explicit Double-Entry Semantics**: Every invoice posts a `SALE` debit. Every cash/UPI payment posts a `PAYMENT` credit. Every old-gold trade-in posts an `OLD_GOLD` credit.
-- **Credit Invariant**: `New Running Balance = Previous Balance + Debit - Credit`.
-- **Statement Export**: Download customer account statements to CSV for verification.
-
-### 3. Inventory & Specific Identification Costing
-- **Tagged Barcodes**: Each item (ring, necklace, bangle) receives a distinct identifier.
-- **Acquisition Cost Tracking**: Preserves purchase metal rate, karigar making charge, and stone cost.
-- **Stock Movement Log**: Tracks every stock movement with timestamp, operator ID, and weight delta.
-
-### 4. Returns, Exchanges & Refunds
-- **Condition Grading**: Inspects returns as `INTACT`, `DAMAGED`, `ALTERED`, or `SCRAP`.
-- **Financial Treatment**: Restores stock inventory, issues store credit or cash/bank refund, and reverses COGS margins without duplicate postings.
-
-### 5. Business Intelligence & Retention CRM
-- **Sales Insights**: Tracks daily and monthly sales velocity, average bill size, and category shares.
-- **Retention Tracking**: Classifies customers into active vs lapsed tiers and schedules re-engagement calls.
+- **Workspace Build (`npm run build`)**: Compiles `apps/backend` (`nest build`), `apps/frontend` (`tsc && vite build`, 1,586 modules), and `@jewellery-erp/shared` (`tsc`).
+- **Backend Test Suite**:
+  ```bash
+  npm test
+  ```
+  - **Unit & Mocked E2E Tests (26 suites / 224 tests)**: Run without a live database (`src/common/**`, `src/modules/**`, plus mocked `phase3-billing.e2e.spec.ts`, `phase5-analytics.e2e.spec.ts`, `phase6-inventory.e2e.spec.ts`, `phase6-profitability-retention.e2e.spec.ts`).
+  - **PostgreSQL Integration Suites (6 suites)**: `phase2-e2e.spec.ts`, `phase4-1-integration.spec.ts`, `phase4-3-returns.spec.ts`, `phase4-4-settlement.spec.ts`, `phase4-6-adjustments.spec.ts`, and `phase4-7-hardening.spec.ts` require a running PostgreSQL 16 instance on `localhost:5432` (`npm run db:up`).
+- **Linting**: No ESLint script is configured; TypeScript compiler checks (`tsc`) run during `npm run build`.
 
 ---
 
-## 🗄 Database Schema & Data Models
+## Backup & Disaster Recovery
 
-The relational database is modeled in PostgreSQL using Prisma ORM. Below is an Entity-Relationship diagram highlighting the primary operational models and foreign key associations:
+Cross-platform database backup and restore scripts are located in `scripts/`:
 
-```mermaid
-erDiagram
-    User ||--o{ SalesInvoice : "creates"
-    User ||--o{ StockMovement : "performs"
-    User ||--o{ Expense : "records"
-    Customer ||--o{ SalesInvoice : "purchases"
-    Customer ||--o{ CustomerLedgerEntry : "owns ledger"
-    Customer ||--o{ PaymentReceipt : "makes"
-    Customer ||--o{ Return : "initiates"
+- **Backup**:
+  ```powershell
+  # Windows PowerShell
+  .\scripts\backup.ps1
+  ```
+  ```bash
+  # Linux / macOS
+  ./scripts/backup.sh
+  ```
+  Detects running Docker container `jewellery_erp_postgres` (or falls back to host `pg_dump`), writes timestamped dumps to `backups/`, compresses with `gzip` if available, and prunes backups older than 14 days.
 
-    SalesInvoice ||--|{ SalesInvoiceItem : "contains"
-    SalesInvoice ||--o{ OldGoldExchangeItem : "includes trade-in"
-    SalesInvoice ||--o{ PaymentReceipt : "settled by"
-    SalesInvoice ||--o{ SalesInvoiceHistory : "audit versions"
-    SalesInvoice ||--o{ Return : "returned in"
-
-    Category ||--o{ SalesInvoiceItem : "classifies"
-    Category ||--o{ InventoryItem : "categorizes"
-
-    InventoryItem ||--o{ SalesInvoiceItem : "fulfilled by"
-    InventoryItem ||--o{ StockMovement : "tracks"
-    Supplier ||--o{ InventoryItem : "supplies"
-
-    Return ||--|{ ReturnItem : "contains"
-    Return ||--o| Refund : "settled with refund"
-    ReturnItem }o--|| SalesInvoiceItem : "references"
-```
-
-### Database Migration History
-All schema changes are tracked via Prisma migrations in `apps/backend/prisma/migrations/`:
-1. `20260916154225_init_postgresql`: Core User, Customer, and Category entities.
-2. `20260916160217_phase2_schema`: Daily metal rates and business profile models.
-3. `20260918171500_phase3_sales_invoice_engine`: Invoices, line items, versioning, and history.
-4. `20260918174500_phase3_missing_models`: Invoice audit logs and correction requests.
-5. `20260919103600_phase3_1_shop_rates_audit`: Extended daily metal rate history.
-6. `20260925120000_phase4_1_ledger_schema`: Customer running ledger entries and balance tracking.
-7. `20260925140000_phase4_3_returns_schema`: Return memos and item-level physical condition audits.
-8. `20260925150000_phase4_4_refunds_schema`: Monetary refund records and settlements.
-9. `20261022170000_phase6_inventory_profitability_retention`: Inventory items, suppliers, stock movements, expenses, customer follow-ups, and old gold exchange items.
+- **Restore**:
+  ```powershell
+  # Windows PowerShell
+  .\scripts\restore.ps1 -BackupFile ".\backups\backup_jewellery_erp_YYYY-MM-DD_HHMMSS.sql"
+  ```
+  ```bash
+  # Linux / macOS
+  ./scripts/restore.sh backups/backup_jewellery_erp_YYYY-MM-DD_HHMMSS.sql
+  ```
+  Supports `.sql` and `.sql.gz`, prompts for explicit `'RESTORE'` confirmation (unless `-Force` / `-y` is passed), and restores via Docker or host `psql`. Take a fresh backup before restoring if you need a rollback point.
 
 ---
 
-## 🧪 Testing & Quality Assurance
+## Docker & Production Deployment
 
-SUVARNA ERP maintains comprehensive test coverage across unit calculation logic, security utilities, controller endpoints, and full PostgreSQL integration workflows.
-
-### Running Backend Tests
-```bash
-# Run the entire backend test suite
-npm run test --workspace=backend
-```
-
-### Verified Test Suite Breakdown (32 Test Files, 301 Tests)
-| Test Category | Test File(s) | Passing Tests | Verification Focus |
-|---|---|:---:|---|
-| **Billing & Calculations** | `billing.calculator.spec.ts`<br>`billing.service.spec.ts` | 33 | GST math, making charges, weight arithmetic, Old Gold credit |
-| **Ledger & Accounting** | `ledger.service.spec.ts`<br>`ledger.controller.spec.ts` | 26 | Running balances, debit/credit parity, duplicate prevention |
-| **Returns & Refunds** | `returns.service.spec.ts`<br>`refunds.service.spec.ts` | 37 | Condition grading, settlement mutual exclusivity |
-| **Inventory & Movements** | `inventory.service.spec.ts` | 7 | Specific identification costing, stock inward/outward |
-| **Profitability & COGS** | `profitability.service.spec.ts` | 6 | Margin deduction on return, net profit formulas |
-| **Analytics & Retention** | `analytics.service.spec.ts`<br>`retention.service.spec.ts` | 29 | Date filtering, repeat purchase cycles, RFM metrics |
-| **Security & Utilities** | `session.security.spec.ts`<br>`csv.util.spec.ts`<br>`numberToWords.spec.ts` | 21 | HMAC tokens, CWE-1236 injection defense, Indian numbers |
-| **Other Core Modules** | Auth, Categories, Expenses, Settings | 23 | Authentication, category management, shop configuration |
-| **End-to-End System Tests** | `phase2-e2e.spec.ts`<br>`phase3-billing.e2e.spec.ts`<br>`phase4-*.spec.ts`<br>`phase5-analytics.e2e.spec.ts`<br>`phase6-*.spec.ts` | 119 | Multi-module transactional flows on PostgreSQL |
-| **Total** | **32 Test Suites** | **301 Passed** | **100% Pass Rate** |
-
-### Running Frontend Typechecks & Production Build
-```bash
-npm run build --workspace=frontend
-```
-*Executes `tsc` (TypeScript compiler) followed by `vite build`. Transforms 1,586 modules with zero errors.*
-
----
-
-## 🐳 Docker & Production Deployment
-
-SUVARNA ERP provides container configurations for both development and production.
-
-### Development Docker (PostgreSQL Only)
-```bash
-docker compose up -d
-```
-Starts PostgreSQL 16 on port `5432` with volume persistence in `pgdata`.
-
-### Production Multi-Stage Deployment
-The production architecture packages the backend into an unprivileged Node 20 container and the frontend into an Nginx reverse proxy container:
+Production orchestration uses `docker-compose.prod.yml` (`suvarna_postgres_prod`, `suvarna_backend_prod`, `suvarna_frontend_prod` on `suvarna_network`):
 
 ```bash
-# Build and start all production services
 docker compose -f docker-compose.prod.yml up -d --build
-
-# Verify running container health
-docker compose -f docker-compose.prod.yml ps
 ```
 
-The production deployment runs three isolated services:
-1. `suvarna_postgres_prod`: PostgreSQL 16 with internal network access.
-2. `suvarna_backend_prod`: NestJS application running as non-root user `node` on port 3000.
-3. `suvarna_frontend_prod`: Nginx server delivering static SPA assets and proxying `/api/` traffic to the backend.
-
-For step-by-step production guides, SSL termination, and maintenance runbooks, consult [DEPLOYMENT.md](DEPLOYMENT.md).
+See [DEPLOYMENT.md](DEPLOYMENT.md) for environment setup, migration commands, Nginx reverse proxy configuration, and maintenance steps.
 
 ---
 
-## 💾 Backup & Disaster Recovery
+## Team & Credits
 
-The system includes automated, cross-platform backup and restore scripts located in `scripts/`:
-
-### Creating a Database Backup
-```powershell
-# Windows PowerShell
-.\scripts\backup.ps1
-
-# Linux / macOS Bash
-./scripts/backup.sh
-```
-- **Detection**: Automatically identifies whether PostgreSQL is running inside the Docker container (`jewellery_erp_postgres`) or natively via `pg_dump`.
-- **Retention**: Applies a rolling 14-day retention policy, pruning dumps older than 14 days.
-- **Output**: Saves compressed SQL dumps to `backups/backup_jewellery_erp_YYYY-MM-DD_HHMMSS.sql`.
-
-### Restoring from Backup
-```powershell
-# Windows PowerShell
-.\scripts\restore.ps1 -BackupFile "backups\backup_jewellery_erp_YYYY-MM-DD_HHMMSS.sql"
-
-# Linux / macOS Bash
-./scripts/restore.sh backups/backup_jewellery_erp_YYYY-MM-DD_HHMMSS.sql
-```
-- **Pre-Restore Safety Check**: Automatically generates a safety backup of the active database before applying the target restore file.
-
----
-
-## 🔒 Security Architecture & Hardening
-
-1. **HMAC-SHA-256 Session Signing**:
-   - Authentication tokens are cryptographically signed using SHA-256 HMAC and verified using `crypto.timingSafeEqual`.
-   - Protects against session tampering and timing side-channel attacks.
-2. **CWE-1236 CSV Formula Injection Defense**:
-   - All spreadsheet exports sanitize cell values starting with `=`, `+`, `-`, `@`, `\t`, or `\r`.
-   - Prevents malicious command execution when opening exports in Microsoft Excel or Google Sheets.
-3. **Least-Privilege Execution**:
-   - The production backend container runs as an unprivileged user (`USER node`, UID 1000).
-4. **Relational Ledger Immutability**:
-   - Financial ledger entries cannot be updated or deleted. Corrections require offsetting adjustment records.
-5. **Role-Based Access Control**:
-   - Critical configuration changes (daily metal rates, store settings, user accounts) require `ADMIN` role privileges.
-
----
-
-## 📌 Current Scope & Future Enhancements
-
-### Implemented Scope
-- Single-store retail jewellery billing, old gold trade-in, GST invoicing, customer ledgers, specific-item inventory tagging, return memos, profitability, and customer retention.
-
-### Current Architectural Boundaries
-- **Single Currency / Tax Regime**: Tailored specifically for Indian Rupees (`INR`) and Indian GST (CGST/SGST/IGST). Multi-currency or international tax schemes are not included.
-- **Single Store Instance**: Designed for single-location jewellers or modular branch instances rather than multi-warehouse global distribution chains.
-- **Hallmarking / HUID Integration**: HUID numbers and gross/net weights are captured in line items; direct automated API sync with the Bureau of Indian Standards (BIS) portal is not implemented.
-
-### Planned Enhancements
-- [ ] Integration with SMS/WhatsApp gateways for automatic digital bill dispatch.
-- [ ] Barcode / QR code generation and thermal label printing directly onto jewellery tags.
-- [ ] Multi-branch inventory transfer and central consolidated warehouse tracking.
-- [ ] Karigar (goldsmith) job-work order tracking and raw gold wastage reconciliation.
-
----
-
-## 🤝 Contributing
-
-Contributions, issues, and feature requests are welcome.
-
-1. Fork the repository.
-2. Create a dedicated feature branch:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-3. Commit your changes following standard semantic messages:
-   ```bash
-   git commit -m "feat: add thermal barcode tag generator"
-   ```
-4. Verify backend tests and frontend builds pass cleanly:
-   ```bash
-   npm run test --workspace=backend
-   npm run build --workspace=frontend
-   ```
-5. Push to the branch and submit a Pull Request.
-
----
-
-## 📄 License
-
-This project is currently maintained as an academic and professional industry portfolio project. A formal open-source license has not yet been specified. All rights are reserved by the repository owner.
-
----
-
-## 👨‍💻 Project Credits
-
-- **Project Lead & Developers**: Hrishikesh Adep, ABhishek Jadhav, Prem Ashtekar, Abhay Gunjal
+- **Project Lead & Developers**: [Hrishikesh Adep](https://github.com/hrishikeshadep24), Abhishek Jadhav, Prem Ashtekar, Abhay Gunjal
 - **Repository**: [hrishikeshadep24/Suvarna_ERP](https://github.com/hrishikeshadep24/Suvarna_ERP)
-- **Domain Focus**: Jewellery Retail & Wholesale ERP Engineering
+- **Domain Focus**: Indian Jewellery Retail ERP Engineering
+
+---
+
+## License
+
+This project is maintained as an academic and industry portfolio project. No formal open-source license is currently specified; all rights remain with the repository authors.

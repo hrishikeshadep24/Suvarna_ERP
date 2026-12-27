@@ -66,7 +66,7 @@ PORT=3000
 SESSION_SECRET=c8f7a93b5e1d4c2a0f8b6e4d2a1c9e7f8a5b3c1d9e7f5a3b1c9e7f5a3b1c9e7f
 
 # Web Server Ports
-HTTP_PORT=80
+PROD_PORT=8080
 ```
 
 > [!IMPORTANT]
@@ -86,23 +86,23 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ### 2. Verify Service Health
 
-Check that all three containers (`suvarna_erp_postgres`, `suvarna_erp_backend`, `suvarna_erp_frontend`) are healthy:
+Check that all three containers (`suvarna_postgres_prod`, `suvarna_backend_prod`, `suvarna_frontend_prod`) are running:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps
 ```
 
-Expected status:
-- `suvarna_erp_postgres`: Up (healthy)
-- `suvarna_erp_backend`: Up (healthy)
-- `suvarna_erp_frontend`: Up (healthy)
+Expected services (from `docker-compose.prod.yml`):
+- `suvarna_postgres_prod`: Up (healthy)
+- `suvarna_backend_prod`: Up (note: `apps/backend/Dockerfile` currently probes `/api/v1/auth/me`, which returns `401` without a session cookie, so check application logs via `docker compose -f docker-compose.prod.yml logs -f backend` to confirm startup)
+- `suvarna_frontend_prod`: Up (healthy)
 
 ### 3. Verify Database Migrations
 
 Run database migrations against the production database:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec backend npm run prisma:migrate --workspace=backend
+docker compose -f docker-compose.prod.yml exec backend npx prisma migrate deploy
 ```
 
 ---
@@ -146,4 +146,4 @@ To restore data onto a clean database:
 ./scripts/restore.sh backups/backup_jewellery_erp_2026-10-22_174329.sql
 ```
 
-The restore script automatically creates a pre-restore safety dump before proceeding.
+The restore script prompts for explicit `'RESTORE'` confirmation (unless `-Force` or `-y` is passed) before overwriting data. Create a manual backup with `scripts/backup.ps1` or `scripts/backup.sh` beforehand if needed.
